@@ -119,11 +119,14 @@ const zombieAvatarApplied = new Set<J.EntityId>();
 const avatarOverrideApplied = new Set<J.EntityId>();
 const attachmentCache = new Map<J.EntityId, AttachmentState>();
 const bgmStates = new Map<J.EntityId, BGMState>();
+const lastAliveState = new Map<J.EntityId, boolean | undefined>();
 
 let timerPanel: CounterState | undefined;
 let dialogueDOM: DialogueDOM | undefined;
 let dialogue: DialogueState | undefined;
 let clientTime = 0;
+
+const DEATH_ANIMATION = "locomotion_default_death";
 
 type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
 
@@ -183,6 +186,10 @@ export function initClientSystems() {
         closeDialogue();
     });
 
+    J.onPlayerLeave((playerId) => {
+        lastAliveState.delete(playerId);
+    });
+
     J.onGameRender(() => {
         tickInteractPrompt();
     });
@@ -208,7 +215,27 @@ export function initClientSystems() {
         tickAvatarOverrides();
         tickHeldItems();
         tickBGM();
+        tickDeathAnimations();
     });
+}
+
+function tickDeathAnimations() {
+    for (const [playerId] of J.getAllWithTraits([PlayerTrait])) {
+        const alive = J.getCharacterAlive(playerId);
+        const last = lastAliveState.get(playerId);
+        if (last === alive) continue;
+
+        if (alive === false) {
+            J.characterPlayAnimation(playerId, DEATH_ANIMATION, {
+                mode: "hold",
+                speed: 0.8,
+            });
+        } else if (last === false) {
+            J.characterStopAnimation(playerId, DEATH_ANIMATION, { fadeOut: 0.2 });
+        }
+
+        lastAliveState.set(playerId, alive);
+    }
 }
 
 function ensureCounterState(

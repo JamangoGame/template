@@ -80,6 +80,7 @@ const nextLookAtAt = new Map<J.EntityId, number>();
 const lastZombieAttackAt = new Map<string, number>();
 const lastDeathDebugAt = new Map<string, number>();
 const DEBUG_DEATH_ON_COLLIDE = true;
+const MIN_DEATH_RESPAWN_SECONDS = 1.1;
 let serverTime = 0;
 
 export function initServerSystems() {
@@ -434,16 +435,18 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
     if (!trait?.enabled || !gateActive) return;
     if (pendingRespawn) return;
 
+    const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, trait.respawnDelaySeconds);
+    pendingRespawns.set(playerId, { at: respawnAt });
+
     if (trait.sound) J.net.send(PlayLocalSoundCommand, { sound: trait.sound }, playerId);
     if (trait.resetTimer) resetTimer(playerId);
     if (trait.resetCollectables) resetCollectables(playerId);
 
     J.setCharacterAlive(playerId, false);
-    pendingRespawns.set(playerId, { at: time + Math.max(0, trait.respawnDelaySeconds) });
     debugDeath("respawn queued", {
         deathEntityId: entityId,
         playerId,
-        respawnAt: time + Math.max(0, trait.respawnDelaySeconds),
+        respawnAt,
         alive: J.getCharacterAlive(playerId),
     });
     emitSignal(trait.signal, entityId, playerId, time);
@@ -482,12 +485,7 @@ function respawnPlayer(playerId: J.EntityId) {
         return;
     }
 
-    J.setCharacterAlive(playerId, true);
-    debugDeath("respawn had no checkpoint or spawn", {
-        playerId,
-        checkpointId,
-        alive: J.getCharacterAlive(playerId),
-    });
+    respawnPlayerAtWorldSpawn(playerId, checkpointId);
 }
 
 function respawnPlayerAt(
@@ -519,6 +517,25 @@ function respawnPlayerAt(
         source,
         position: target.position,
         hasQuaternion: Boolean(target.quaternion),
+        alive: J.getCharacterAlive(playerId),
+    });
+}
+
+function respawnPlayerAtWorldSpawn(playerId: J.EntityId, checkpointId: J.EntityId) {
+    const spawn = J.getWorldSpawn();
+
+    J.setCharacterAlive(playerId, true);
+    J.setEntityPosition(playerId, spawn.position);
+    J.net.sendToAll(RespawnPlayerCommand, {
+        playerId,
+        position: spawn.position,
+    });
+
+    debugDeath("respawn applied at world spawn fallback", {
+        playerId,
+        checkpointId,
+        position: spawn.position,
+        angle: spawn.angle,
         alive: J.getCharacterAlive(playerId),
     });
 }
