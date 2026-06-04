@@ -34,6 +34,7 @@ import {
     OpenDialogueCommand,
     PlayLocalSoundCommand,
     PlaySpatialSoundCommand,
+    RespawnPlayerCommand,
     ShowNotificationCommand,
 } from "../shared/commands";
 import {
@@ -376,15 +377,25 @@ function placePlayerAt(
     offset: J.Vec3,
     faceSpawnDirection = true,
 ) {
+    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
+    if (!target) return;
+
+    J.setEntityPosition(playerId, target.position);
+    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
+}
+
+function getPlacementTarget(
+    entityId: J.EntityId,
+    offset: J.Vec3,
+    faceSpawnDirection = true,
+) {
     const position = J.getEntityPosition(entityId);
-    if (!position) return;
+    if (!position) return undefined;
 
-    J.setEntityPosition(playerId, addVec3(position, offset));
-
-    if (faceSpawnDirection) {
-        const quaternion = J.getEntityQuaternion(entityId);
-        if (quaternion) J.setEntityQuaternion(playerId, quaternion);
-    }
+    return {
+        position: addVec3(position, offset),
+        quaternion: faceSpawnDirection ? J.getEntityQuaternion(entityId) : undefined,
+    };
 }
 
 function handleCheckpoint(entityId: J.EntityId, playerId: J.EntityId, time: number) {
@@ -427,11 +438,13 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
     if (trait.resetTimer) resetTimer(playerId);
     if (trait.resetCollectables) resetCollectables(playerId);
 
+    J.setCharacterAlive(playerId, false);
     pendingRespawns.set(playerId, { at: time + Math.max(0, trait.respawnDelaySeconds) });
     debugDeath("respawn queued", {
         deathEntityId: entityId,
         playerId,
         respawnAt: time + Math.max(0, trait.respawnDelaySeconds),
+        alive: J.getCharacterAlive(playerId),
     });
     emitSignal(trait.signal, entityId, playerId, time);
 }
@@ -452,15 +465,62 @@ function respawnPlayer(playerId: J.EntityId) {
     if (checkpointId >= 0) {
         const trait = J.getTrait(checkpointId, CheckpointTrait);
         if (trait?.enabled) {
-            placePlayerAt(playerId, checkpointId, trait.offset, true);
+            respawnPlayerAt(playerId, checkpointId, trait.offset, true, "checkpoint");
             return;
         }
     }
 
     const spawn = findSpawn();
     if (spawn) {
-        placePlayerAt(playerId, spawn.entityId, spawn.trait.offset, spawn.trait.faceSpawnDirection);
+        respawnPlayerAt(
+            playerId,
+            spawn.entityId,
+            spawn.trait.offset,
+            spawn.trait.faceSpawnDirection,
+            "spawn",
+        );
+        return;
     }
+
+    J.setCharacterAlive(playerId, true);
+    debugDeath("respawn had no checkpoint or spawn", {
+        playerId,
+        checkpointId,
+        alive: J.getCharacterAlive(playerId),
+    });
+}
+
+function respawnPlayerAt(
+    playerId: J.EntityId,
+    entityId: J.EntityId,
+    offset: J.Vec3,
+    faceSpawnDirection: boolean,
+    source: string,
+) {
+    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
+    if (!target) {
+        J.setCharacterAlive(playerId, true);
+        debugDeath("respawn target missing position", { playerId, entityId, source });
+        return;
+    }
+
+    J.setCharacterAlive(playerId, true);
+    J.setEntityPosition(playerId, target.position);
+    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
+    J.net.sendToAll(RespawnPlayerCommand, {
+        playerId,
+        position: target.position,
+        quaternion: target.quaternion,
+    });
+
+    debugDeath("respawn applied", {
+        playerId,
+        entityId,
+        source,
+        position: target.position,
+        hasQuaternion: Boolean(target.quaternion),
+        alive: J.getCharacterAlive(playerId),
+    });
 }
 
 function handleTimerStart(entityId: J.EntityId, playerId: J.EntityId, time: number) {

@@ -25,6 +25,7 @@ import {
     OpenDialogueCommand,
     PlayLocalSoundCommand,
     PlaySpatialSoundCommand,
+    RespawnPlayerCommand,
     ShowNotificationCommand,
 } from "../shared/commands";
 import {
@@ -152,6 +153,14 @@ export function initClientSystems() {
         } else {
             J.playSound(data.sound, { volume });
         }
+    });
+
+    J.net.listen(RespawnPlayerCommand, (data) => {
+        const localPlayer = J.getLocalPlayer();
+        if (data.playerId !== localPlayer) return;
+
+        J.setEntityPosition(localPlayer, data.position, false);
+        if (data.quaternion) J.setEntityQuaternion(localPlayer, data.quaternion);
     });
 
     J.net.listen(BuiltInSignalCommand, (data) => {

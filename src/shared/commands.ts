@@ -35,3 +35,9 @@ export const PlaySpatialSoundCommand = J.net.defineCommand<{
     position?: J.Vec3;
     volume?: number;
 }>("template-play-spatial-sound");
+
+export const RespawnPlayerCommand = J.net.defineCommand<{
+    playerId: J.EntityId;
+    position: J.Vec3;
+    quaternion?: J.Quat;
+}>("template-respawn-player");
