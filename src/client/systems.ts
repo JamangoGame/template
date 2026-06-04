@@ -3,8 +3,11 @@ import {
     AvatarOverrideTrait,
     BGMPlaylistTrait,
     BobbingTrait,
+    ChainTrait,
     CounterHUDTrait,
+    DialogueNPCTrait,
     DisplayNotificationTrait,
+    EnableBySignalTrait,
     HeldItemVisualTrait,
     LeaderboardTrait,
     NPCAnimationLoopTrait,
@@ -25,6 +28,7 @@ import {
 } from "../shared/commands";
 import {
     addVec3,
+    distanceSquared,
     eulerDegreesToQuat,
     formatScore,
     nonEmpty,
@@ -40,6 +44,8 @@ import {
     positionClass,
     setDisplay,
     setText,
+    hideWorldInteractPrompt,
+    showWorldInteractPrompt,
     showToast,
     tickToast,
 } from "./hud-kit";
@@ -153,6 +159,10 @@ export function initClientSystems() {
 
     J.onControlPress("Escape", () => {
         closeDialogue();
+    });
+
+    J.onGameRender(() => {
+        tickInteractPrompt();
     });
 
     J.onEntityCollisionStart(
@@ -535,6 +545,73 @@ function renderDialogue() {
     setText(dom.title, dialogue.title);
     setText(dom.line, dialogue.fullLine.slice(0, dialogue.visibleCount));
     setDisplay(dom.hint, true);
+}
+
+function tickInteractPrompt() {
+    if (dialogue) {
+        hideWorldInteractPrompt();
+        return;
+    }
+
+    const localPlayer = J.getLocalPlayer();
+    if (localPlayer === undefined || localPlayer === null) {
+        hideWorldInteractPrompt();
+        return;
+    }
+
+    const viewRay = J.getCharacterViewRay(localPlayer);
+    const targetId = viewRay?.hitEntityId;
+    if (targetId === undefined || targetId === null) {
+        hideWorldInteractPrompt();
+        return;
+    }
+
+    const targetPosition = J.getEntityPosition(targetId);
+    if (!targetPosition) {
+        hideWorldInteractPrompt();
+        return;
+    }
+
+    const dialogueTrait = J.getTrait(targetId, DialogueNPCTrait);
+    if (dialogueTrait?.enabled && isClientGateActive(targetId)) {
+        const playerPosition = J.getEntityPosition(localPlayer);
+        if (
+            playerPosition &&
+            distanceSquared(playerPosition, targetPosition) <=
+                dialogueTrait.range * dialogueTrait.range
+        ) {
+            showWorldInteractPrompt(
+                targetPosition,
+                `💭\n${promptTitle(dialogueTrait.title, "Talk")}\n[F] to Talk`,
+                2.4,
+            );
+            return;
+        }
+    }
+
+    const notificationTrait = J.getTrait(targetId, DisplayNotificationTrait);
+    if (notificationTrait?.enabled && notificationTrait.trigger === "interact") {
+        showWorldInteractPrompt(targetPosition, "💬\nNotification\n[F] to Read", 1.8);
+        return;
+    }
+
+    const chainTrait = J.getTrait(targetId, ChainTrait);
+    if (chainTrait?.enabled && chainTrait.trigger === "interact") {
+        showWorldInteractPrompt(targetPosition, "🔗\nInteract\n[F] to Use", 1.8);
+        return;
+    }
+
+    hideWorldInteractPrompt();
+}
+
+function promptTitle(value: string, fallback: string) {
+    const firstLine = value.split(/\r?\n/)[0]?.trim();
+    return firstLine || fallback;
+}
+
+function isClientGateActive(entityId: J.EntityId) {
+    const gate = J.getTrait(entityId, EnableBySignalTrait);
+    return !gate || gate.active;
 }
 
 function advanceDialogue() {

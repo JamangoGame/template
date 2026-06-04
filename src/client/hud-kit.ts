@@ -4,6 +4,8 @@ let root: HTMLDivElement | undefined;
 let styleElement: HTMLStyleElement | undefined;
 let toastElement: HTMLDivElement | undefined;
 let toastHideAt = 0;
+let interactPromptElement: HTMLDivElement | undefined;
+let interactPromptText = "";
 
 export function ensureHUDRoot() {
     if (!J.uiElement) return undefined;
@@ -76,6 +78,53 @@ export function tickToast(time: number) {
 
     toastHideAt = 0;
     setDisplay(toastElement, false);
+}
+
+export function showWorldInteractPrompt(
+    worldPosition: J.Vec3,
+    text: string,
+    yOffset = 0,
+) {
+    const hudRoot = ensureHUDRoot();
+    if (!hudRoot) return;
+
+    if (!interactPromptElement || !interactPromptElement.isConnected) {
+        interactPromptElement = document.createElement("div");
+        interactPromptElement.className = "jt-world-interact-prompt";
+        hudRoot.appendChild(interactPromptElement);
+    }
+
+    const screenPosition: J.Vec2 = [0, 0];
+    J.getScreenPosition(screenPosition, [
+        worldPosition[0],
+        worldPosition[1] + yOffset,
+        worldPosition[2],
+    ]);
+
+    const isVisible =
+        screenPosition[0] >= -80 &&
+        screenPosition[1] >= -80 &&
+        screenPosition[0] <= window.innerWidth + 80 &&
+        screenPosition[1] <= window.innerHeight + 80;
+
+    if (!isVisible) {
+        hideWorldInteractPrompt();
+        return;
+    }
+
+    interactPromptElement.style.left = `${screenPosition[0]}px`;
+    interactPromptElement.style.top = `${screenPosition[1]}px`;
+
+    if (interactPromptText !== text) {
+        interactPromptText = text;
+        renderInteractPrompt(interactPromptElement, text);
+    }
+
+    setDisplay(interactPromptElement, true);
+}
+
+export function hideWorldInteractPrompt() {
+    setDisplay(interactPromptElement, false);
 }
 
 export function positionClass(position: string) {
@@ -214,6 +263,144 @@ function injectStyles() {
     font-weight: 800;
     text-align: center;
 }
+.jt-world-interact-prompt {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, -120%);
+    transform-origin: 50% 100%;
+    color: #fff;
+    font-size: 30px;
+    font-weight: 800;
+    white-space: pre-line;
+    text-align: center;
+    line-height: 1.05;
+    letter-spacing: 0;
+    text-shadow:
+        2px 0 0 #000,
+        -2px 0 0 #000,
+        0 2px 0 #000,
+        0 -2px 0 #000,
+        1px 1px 0 #000,
+        -1px 1px 0 #000,
+        1px -1px 0 #000,
+        -1px -1px 0 #000,
+        0 6px 18px rgba(0, 0, 0, 0.5);
+    -webkit-text-stroke: 1.5px #000;
+    pointer-events: none;
+    z-index: 60;
+    display: none;
+}
+.jt-world-interact-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.jt-world-interact-line + .jt-world-interact-line {
+    margin-top: 6px;
+}
+.jt-world-interact-emoji {
+    font-size: 56px;
+    line-height: 0.95;
+}
+.jt-world-interact-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 2px solid #888;
+    background: linear-gradient(180deg, #f4f4f4 0%, #d4d4d4 100%);
+    box-shadow: 0 3px 0 #555, 0 4px 8px rgba(0, 0, 0, 0.4);
+    color: #20242b;
+    font-size: 22px;
+    font-weight: 900;
+    text-shadow: none;
+    -webkit-text-stroke: 0;
+}
+@media (max-width: 640px) {
+    .jt-world-interact-prompt {
+        font-size: 22px;
+    }
+    .jt-world-interact-emoji {
+        font-size: 46px;
+    }
+    .jt-world-interact-key {
+        min-width: 38px;
+        min-height: 38px;
+        font-size: 18px;
+    }
+}
 `;
     J.uiElement.appendChild(styleElement);
+}
+
+function renderInteractPrompt(container: HTMLElement, text: string) {
+    while (container.firstChild) {
+        container.removeChild(container.firstChild);
+    }
+
+    const lines = text.split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index].trim();
+        if (!line) continue;
+
+        const isEmojiLine = index === 0 && Array.from(line).length <= 3;
+        const lineElement = isEmojiLine
+            ? renderEmojiLine(line)
+            : renderPromptTextLine(line);
+        container.appendChild(lineElement);
+    }
+}
+
+function renderEmojiLine(line: string) {
+    const element = document.createElement("div");
+    element.className = "jt-world-interact-line jt-world-interact-emoji";
+    element.textContent = line;
+    return element;
+}
+
+function renderPromptTextLine(line: string) {
+    const lineElement = document.createElement("div");
+    lineElement.className = "jt-world-interact-line";
+
+    const keyRegex = /\[([^\]]+)\]/g;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let foundKey = false;
+
+    while ((match = keyRegex.exec(line)) !== null) {
+        appendPromptText(lineElement, line.slice(lastIndex, match.index));
+        appendPromptKey(lineElement, match[1]);
+        lastIndex = keyRegex.lastIndex;
+        foundKey = true;
+    }
+
+    appendPromptText(lineElement, line.slice(lastIndex));
+
+    if (!foundKey && !lineElement.firstChild) {
+        lineElement.textContent = line;
+    }
+
+    return lineElement;
+}
+
+function appendPromptText(parent: HTMLElement, value: string) {
+    const text = value.trim();
+    if (!text) return;
+
+    const span = document.createElement("span");
+    span.textContent = text;
+    parent.appendChild(span);
+}
+
+function appendPromptKey(parent: HTMLElement, value: string) {
+    const span = document.createElement("span");
+    span.className = "jt-world-interact-key";
+    span.textContent = value;
+    parent.appendChild(span);
 }
