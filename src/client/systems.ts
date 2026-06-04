@@ -188,7 +188,7 @@ export function initClientSystems() {
         clientTime = time;
         tickToast(time);
         tickTimerHUD(time);
-        tickCounterHUD();
+        tickCounterHUD(time);
         tickLeaderboards(time);
         tickNameplates();
         tickBobbingAndSpinning(time);
@@ -218,7 +218,7 @@ function ensureCounterState(
     return state;
 }
 
-function tickCounterHUD() {
+function tickCounterHUD(time: number) {
     const localPlayer = J.getLocalPlayer();
     if (localPlayer === undefined || localPlayer === null) return;
 
@@ -240,7 +240,7 @@ function tickCounterHUD() {
             rawValue = player.score;
         } else if (trait.source === "timer" && playerTimer) {
             rawValue = playerTimer.running
-                ? playerTimer.elapsedSeconds
+                ? Math.max(0, time - playerTimer.startTime)
                 : playerTimer.bestSeconds || playerTimer.elapsedSeconds;
         } else {
             rawValue = J.getTrait(localPlayer, PlayerTrait)?.score ?? 0;

@@ -232,7 +232,6 @@ export function initServerSystems() {
 
     J.onGameTick((_deltaTime, time) => {
         serverTime = time;
-        tickTimers(time);
         tickRespawns(time);
         tickMovingPlatforms(time);
         tickDisappearingPlatforms(time);
@@ -423,17 +422,6 @@ function handleTimerFinish(entityId: J.EntityId, playerId: J.EntityId, time: num
     }
 
     emitSignal(trait.signal, entityId, playerId, time);
-}
-
-function tickTimers(time: number) {
-    for (const [playerId, timer] of J.getAllWithTraits([PlayerTimerTrait])) {
-        if (!timer.running) continue;
-
-        J.setTrait(playerId, PlayerTimerTrait, {
-            ...timer,
-            elapsedSeconds: Math.max(0, time - timer.startTime),
-        });
-    }
 }
 
 function resetTimer(playerId: J.EntityId) {
