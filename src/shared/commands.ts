@@ -1,0 +1,28 @@
+import * as J from "jamango";
+
+export const ShowNotificationCommand = J.net.defineCommand<{
+    message: string;
+    durationSeconds: number;
+    sound?: string;
+}>("template-show-notification");
+
+export const PlayLocalSoundCommand = J.net.defineCommand<{
+    sound: string;
+    volume?: number;
+}>("template-play-local-sound");
+
+export const BuiltInSignalCommand = J.net.defineCommand<{
+    signal: string;
+    sourceId: J.EntityId;
+    triggeredBy?: J.EntityId;
+    time: number;
+}>("template-built-in-signal");
+
+export const OpenDialogueCommand = J.net.defineCommand<{
+    npcId: J.EntityId;
+    title: string;
+    lines: string[];
+    animation?: string;
+    animationMode: "once" | "loop" | "hold";
+    sound?: string;
+}>("template-open-dialogue");
