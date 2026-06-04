@@ -136,15 +136,6 @@ export function isPlayer(entityId: J.EntityId) {
     return J.getAllPlayers().includes(entityId);
 }
 
-export function playOptionalSoundAtEntity(
-    sound: string | undefined,
-    entityId: J.EntityId,
-    volume = 1,
-) {
-    if (!sound) return;
-    J.playSoundAtEntity(sound, entityId, { volume });
-}
-
 export function stableString(value: string | undefined) {
     return value ?? "";
 }

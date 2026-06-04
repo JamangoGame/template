@@ -16,7 +16,6 @@ import {
     LeaderboardSettingsTrait,
     MovingPlatformTrait,
     NPCLookAtNearestPlayerTrait,
-    PlaySoundOnCollisionTrait,
     PlayerCheckpointTrait,
     PlayerCollectablesTrait,
     PlayerPermissionsTrait,
@@ -34,6 +33,7 @@ import {
     BuiltInSignalCommand,
     OpenDialogueCommand,
     PlayLocalSoundCommand,
+    PlaySpatialSoundCommand,
     ShowNotificationCommand,
 } from "../shared/commands";
 import {
@@ -42,7 +42,6 @@ import {
     emitBuiltInSignal,
     lerpVec3,
     normalizeVec3,
-    playOptionalSoundAtEntity,
     scaleVec3,
     yawQuatFromDirection,
 } from "../shared/utils";
@@ -224,13 +223,6 @@ export function initServerSystems() {
         },
     );
 
-    J.onEntityCollisionStart(
-        { source: [PlaySoundOnCollisionTrait] },
-        (sourceId, targetId) => {
-            handleServerCollisionSound(sourceId, targetId);
-        },
-    );
-
     J.onInteractWithEntity(
         { target: [DialogueNPCTrait] },
         (entityId, triggeredBy) => {
@@ -261,8 +253,6 @@ export function initServerSystems() {
 
     J.onGameTick((_deltaTime, time) => {
         serverTime = time;
-        tickTimers(time);
-        tickDeathAreas(time);
         tickRespawns(time);
         tickMovingPlatforms(time);
         tickDisappearingPlatforms(time);
@@ -382,112 +372,6 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
-function tickDeathAreas(time: number) {
-    for (const [areaId] of J.getAllWithTraits([DeathOnCollideTrait])) {
-        const areaDesc = J.getAreaEntityDesc(areaId);
-        if (!areaDesc) continue;
-
-        const areaPosition = J.getEntityPosition(areaId);
-        if (!areaPosition) continue;
-
-        const areaQuaternion = J.getEntityQuaternion(areaId) ?? [0, 0, 0, 1];
-        for (const playerId of J.getAllPlayers()) {
-            if (!J.getTrait(playerId, PlayerTrait)) {
-                J.setTrait(playerId, PlayerTrait, { score: 0 });
-            }
-            if (pendingRespawns.has(playerId)) continue;
-
-            const playerPosition = J.getEntityPosition(playerId);
-            if (!playerPosition) continue;
-            if (!playerOverlapsArea(playerPosition, areaPosition, areaQuaternion, areaDesc)) continue;
-
-            handleDeathCollision(areaId, playerId, time);
-        }
-    }
-}
-
-function playerOverlapsArea(
-    playerPosition: J.Vec3,
-    areaPosition: J.Vec3,
-    areaQuaternion: J.Quat,
-    areaDesc: { type: "box"; extents: J.Vec3 } | { type: "sphere"; radius: number },
-) {
-    const samplePoints: J.Vec3[] = [
-        playerPosition,
-        [playerPosition[0], playerPosition[1] + 0.8, playerPosition[2]],
-        [playerPosition[0], playerPosition[1] + 1.6, playerPosition[2]],
-    ];
-
-    for (const point of samplePoints) {
-        if (pointInsideArea(point, areaPosition, areaQuaternion, areaDesc)) return true;
-    }
-
-    return false;
-}
-
-function pointInsideArea(
-    point: J.Vec3,
-    areaPosition: J.Vec3,
-    areaQuaternion: J.Quat,
-    areaDesc: { type: "box"; extents: J.Vec3 } | { type: "sphere"; radius: number },
-) {
-    const delta: J.Vec3 = [
-        point[0] - areaPosition[0],
-        point[1] - areaPosition[1],
-        point[2] - areaPosition[2],
-    ];
-
-    if (areaDesc.type === "sphere") {
-        return distanceSquared(point, areaPosition) <= areaDesc.radius * areaDesc.radius;
-    }
-
-    const local = rotateVec3ByQuat(delta, invertQuat(areaQuaternion));
-    const epsilon = 0.05;
-    return (
-        Math.abs(local[0]) <= areaDesc.extents[0] / 2 + epsilon &&
-        Math.abs(local[1]) <= areaDesc.extents[1] / 2 + epsilon &&
-        Math.abs(local[2]) <= areaDesc.extents[2] / 2 + epsilon
-    );
-}
-
-function invertQuat(quaternion: J.Quat): J.Quat {
-    const lengthSquared =
-        quaternion[0] * quaternion[0] +
-        quaternion[1] * quaternion[1] +
-        quaternion[2] * quaternion[2] +
-        quaternion[3] * quaternion[3];
-
-    if (lengthSquared <= 0.000001) return [0, 0, 0, 1];
-
-    const inverseScale = 1 / lengthSquared;
-    return [
-        -quaternion[0] * inverseScale,
-        -quaternion[1] * inverseScale,
-        -quaternion[2] * inverseScale,
-        quaternion[3] * inverseScale,
-    ];
-}
-
-function rotateVec3ByQuat(vector: J.Vec3, quaternion: J.Quat): J.Vec3 {
-    const x = vector[0];
-    const y = vector[1];
-    const z = vector[2];
-    const qx = quaternion[0];
-    const qy = quaternion[1];
-    const qz = quaternion[2];
-    const qw = quaternion[3];
-
-    const tx = 2 * (qy * z - qz * y);
-    const ty = 2 * (qz * x - qx * z);
-    const tz = 2 * (qx * y - qy * x);
-
-    return [
-        x + qw * tx + qy * tz - qz * ty,
-        y + qw * ty + qz * tx - qx * tz,
-        z + qw * tz + qx * ty - qy * tx,
-    ];
-}
-
 function tickRespawns(time: number) {
     for (const [playerId, request] of pendingRespawns) {
         if (time < request.at) continue;
@@ -560,17 +444,6 @@ function handleTimerFinish(entityId: J.EntityId, playerId: J.EntityId, time: num
     }
 
     emitSignal(trait.signal, entityId, playerId, time);
-}
-
-function tickTimers(time: number) {
-    for (const [playerId, timer] of J.getAllWithTraits([PlayerTimerTrait])) {
-        if (!timer.running) continue;
-
-        J.setTrait(playerId, PlayerTimerTrait, {
-            ...timer,
-            elapsedSeconds: Math.max(0, time - timer.startTime),
-        });
-    }
 }
 
 function resetTimer(playerId: J.EntityId) {
@@ -684,7 +557,12 @@ function handleVelocityImpulse(sourceId: J.EntityId, targetId: J.EntityId) {
         J.setEntityVelocity(targetId, trait.velocity, trait.predictable);
     }
 
-    playOptionalSoundAtEntity(trait.sound, sourceId);
+    if (trait.sound) {
+        J.net.sendToAll(PlaySpatialSoundCommand, {
+            sound: trait.sound,
+            entityId: sourceId,
+        });
+    }
 }
 
 function handleGravityAreaStart(sourceId: J.EntityId, targetId: J.EntityId) {
@@ -904,7 +782,12 @@ function tickDisappearingPlatforms(time: number) {
         if (state.mode === "armed" && time >= state.at) {
             J.setEntityVisible(entityId, false);
             J.setEntityPhysicsEnabled(entityId, false);
-            if (trait.sound) J.playSoundAtEntity(trait.sound, entityId);
+            if (trait.sound) {
+                J.net.sendToAll(PlaySpatialSoundCommand, {
+                    sound: trait.sound,
+                    entityId,
+                });
+            }
 
             disappearingPlatforms.set(entityId, {
                 ...state,
@@ -950,7 +833,12 @@ function tickProjectileSpawners(time: number) {
         J.setEntityVelocity(projectile, scaleVec3(direction, trait.speed));
         activeProjectiles.set(projectile, { removeAt: time + trait.lifetimeSeconds });
 
-        if (trait.sound) J.playSoundAtEntity(trait.sound, entityId);
+        if (trait.sound) {
+            J.net.sendToAll(PlaySpatialSoundCommand, {
+                sound: trait.sound,
+                entityId,
+            });
+        }
         nextProjectileAt.set(entityId, time + trait.fireEverySeconds);
     }
 }
@@ -1130,20 +1018,6 @@ function handleDialogueInteract(entityId: J.EntityId, playerId: J.EntityId) {
         },
         playerId,
     );
-}
-
-function handleServerCollisionSound(sourceId: J.EntityId, targetId: J.EntityId) {
-    const trait = J.getTrait(sourceId, PlaySoundOnCollisionTrait);
-    if (!trait?.enabled || !trait.sound) return;
-    if (trait.target === "player" && !isPlayer(targetId)) return;
-    if (trait.playAt === "local") return;
-
-    if (trait.playAt === "world") {
-        const position = J.getEntityPosition(sourceId);
-        if (position) J.playSoundAtPosition(trait.sound, position, { volume: trait.volume });
-    } else {
-        J.playSoundAtEntity(trait.sound, sourceId, { volume: trait.volume });
-    }
 }
 
 function isPlayer(entityId: J.EntityId) {

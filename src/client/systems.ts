@@ -24,6 +24,7 @@ import {
     BuiltInSignalCommand,
     OpenDialogueCommand,
     PlayLocalSoundCommand,
+    PlaySpatialSoundCommand,
     ShowNotificationCommand,
 } from "../shared/commands";
 import {
@@ -54,6 +55,7 @@ type CounterState = {
     panel: HTMLDivElement;
     label: HTMLDivElement;
     value: HTMLDivElement;
+    lastPosition?: string;
 };
 
 type LeaderboardRowState = {
@@ -141,6 +143,17 @@ export function initClientSystems() {
         J.playSound(data.sound, { volume: data.volume ?? 1 });
     });
 
+    J.net.listen(PlaySpatialSoundCommand, (data) => {
+        const volume = data.volume ?? 1;
+        if (data.entityId !== undefined && data.entityId !== null) {
+            J.playSoundAtEntity(data.sound, data.entityId, { volume });
+        } else if (data.position) {
+            J.playSoundAtPosition(data.sound, data.position, { volume });
+        } else {
+            J.playSound(data.sound, { volume });
+        }
+    });
+
     J.net.listen(BuiltInSignalCommand, (data) => {
         onClientSignal(data.signal, data.sourceId, data.triggeredBy, data.time);
     });
@@ -176,7 +189,7 @@ export function initClientSystems() {
         clientTime = time;
         tickToast(time);
         tickTimerHUD(time);
-        tickCounterHUD();
+        tickCounterHUD(time);
         tickLeaderboards(time);
         tickNameplates();
         tickBobbingAndSpinning(time);
@@ -201,12 +214,12 @@ function ensureCounterState(
 
     const label = createText(panel, "jt-label");
     const value = createText(panel, "jt-value");
-    const state = { panel, label, value };
+    const state = { panel, label, value, lastPosition: position };
     counters.set(entityId, state);
     return state;
 }
 
-function tickCounterHUD() {
+function tickCounterHUD(time: number) {
     const localPlayer = J.getLocalPlayer();
     if (localPlayer === undefined || localPlayer === null) return;
 
@@ -220,7 +233,10 @@ function tickCounterHUD() {
         setDisplay(state.panel, trait.enabled);
         if (!trait.enabled) continue;
 
-        state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+        if (state.lastPosition !== trait.position) {
+            state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+            state.lastPosition = trait.position;
+        }
         setText(state.label, trait.label);
 
         let rawValue = 0;
@@ -228,7 +244,7 @@ function tickCounterHUD() {
             rawValue = player.score;
         } else if (trait.source === "timer" && playerTimer) {
             rawValue = playerTimer.running
-                ? playerTimer.elapsedSeconds
+                ? Math.max(0, time - playerTimer.startTime)
                 : playerTimer.bestSeconds || playerTimer.elapsedSeconds;
         } else {
             rawValue = J.getTrait(localPlayer, PlayerTrait)?.score ?? 0;
