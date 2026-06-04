@@ -113,6 +113,13 @@ export function initServerSystems() {
     );
 
     J.onEntityCollisionStart(
+        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
+        (playerId, targetId) => {
+            handleDeathCollision(targetId, playerId, serverTime);
+        },
+    );
+
+    J.onEntityCollisionStart(
         { source: [TimerStartTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
             handleTimerStart(sourceId, playerId, serverTime);
@@ -350,6 +357,7 @@ function handleCheckpoint(entityId: J.EntityId, playerId: J.EntityId, time: numb
 function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: number) {
     const trait = J.getTrait(entityId, DeathOnCollideTrait);
     if (!trait?.enabled || !isGateActive(entityId)) return;
+    if (pendingRespawns.has(playerId)) return;
 
     if (trait.sound) J.net.send(PlayLocalSoundCommand, { sound: trait.sound }, playerId);
     if (trait.resetTimer) resetTimer(playerId);
