@@ -21,6 +21,7 @@ import {
     ZombieTrait,
 } from "../traits";
 import {
+    ApplyVelocityImpulseCommand,
     BuiltInSignalCommand,
     OpenDialogueCommand,
     PlayLocalSoundCommand,
@@ -167,6 +168,10 @@ export function initClientSystems() {
         if (data.quaternion) J.setEntityQuaternion(localPlayer, data.quaternion);
     });
 
+    J.net.listen(ApplyVelocityImpulseCommand, (data) => {
+        applyVelocityImpulse(data.targetId, data.velocity, data.additive);
+    });
+
     J.net.listen(BuiltInSignalCommand, (data) => {
         onClientSignal(data.signal, data.sourceId, data.triggeredBy, data.time);
     });
@@ -241,6 +246,17 @@ function tickDeathAnimations() {
         }
 
         lastAliveState.set(playerId, alive);
+    }
+}
+
+function applyVelocityImpulse(targetId: J.EntityId, velocity: J.Vec3, additive: boolean) {
+    const isPlayer = Boolean(J.getTrait(targetId, PlayerTrait));
+    if (isPlayer && targetId !== J.getLocalPlayer()) return;
+
+    if (additive) {
+        J.addEntityVelocity(targetId, velocity, false);
+    } else {
+        J.setEntityVelocity(targetId, velocity, false);
     }
 }
 

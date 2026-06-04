@@ -41,3 +41,9 @@ export const RespawnPlayerCommand = J.net.defineCommand<{
     position: J.Vec3;
     quaternion?: J.Quat;
 }>("template-respawn-player");
+
+export const ApplyVelocityImpulseCommand = J.net.defineCommand<{
+    targetId: J.EntityId;
+    velocity: J.Vec3;
+    additive: boolean;
+}>("template-apply-velocity-impulse");

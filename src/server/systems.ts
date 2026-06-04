@@ -30,6 +30,7 @@ import {
     ZombieTrait,
 } from "../traits";
 import {
+    ApplyVelocityImpulseCommand,
     BuiltInSignalCommand,
     OpenDialogueCommand,
     PlayLocalSoundCommand,
@@ -708,11 +709,11 @@ function handleVelocityImpulse(sourceId: J.EntityId, targetId: J.EntityId) {
     const trait = J.getTrait(sourceId, VelocityImpulseTrait);
     if (!trait?.enabled || !isGateActive(sourceId)) return;
 
-    if (trait.additive) {
-        J.addEntityVelocity(targetId, trait.velocity, trait.predictable);
-    } else {
-        J.setEntityVelocity(targetId, trait.velocity, trait.predictable);
-    }
+    J.net.sendToAll(ApplyVelocityImpulseCommand, {
+        targetId,
+        velocity: trait.velocity,
+        additive: trait.additive,
+    });
 
     if (trait.sound) {
         J.net.sendToAll(PlaySpatialSoundCommand, {
