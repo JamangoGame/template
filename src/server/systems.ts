@@ -16,7 +16,6 @@ import {
     LeaderboardSettingsTrait,
     MovingPlatformTrait,
     NPCLookAtNearestPlayerTrait,
-    PlaySoundOnCollisionTrait,
     PlayerCheckpointTrait,
     PlayerCollectablesTrait,
     PlayerPermissionsTrait,
@@ -34,6 +33,7 @@ import {
     BuiltInSignalCommand,
     OpenDialogueCommand,
     PlayLocalSoundCommand,
+    PlaySpatialSoundCommand,
     ShowNotificationCommand,
 } from "../shared/commands";
 import {
@@ -42,7 +42,6 @@ import {
     emitBuiltInSignal,
     lerpVec3,
     normalizeVec3,
-    playOptionalSoundAtEntity,
     scaleVec3,
     yawQuatFromDirection,
 } from "../shared/utils";
@@ -200,13 +199,6 @@ export function initServerSystems() {
         { source: [DisplayNotificationTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
             handleNotificationCollision(sourceId, playerId);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { source: [PlaySoundOnCollisionTrait] },
-        (sourceId, targetId) => {
-            handleServerCollisionSound(sourceId, targetId);
         },
     );
 
@@ -555,7 +547,12 @@ function handleVelocityImpulse(sourceId: J.EntityId, targetId: J.EntityId) {
         J.setEntityVelocity(targetId, trait.velocity, trait.predictable);
     }
 
-    playOptionalSoundAtEntity(trait.sound, sourceId);
+    if (trait.sound) {
+        J.net.sendToAll(PlaySpatialSoundCommand, {
+            sound: trait.sound,
+            entityId: sourceId,
+        });
+    }
 }
 
 function handleGravityAreaStart(sourceId: J.EntityId, targetId: J.EntityId) {
@@ -775,7 +772,12 @@ function tickDisappearingPlatforms(time: number) {
         if (state.mode === "armed" && time >= state.at) {
             J.setEntityVisible(entityId, false);
             J.setEntityPhysicsEnabled(entityId, false);
-            if (trait.sound) J.playSoundAtEntity(trait.sound, entityId);
+            if (trait.sound) {
+                J.net.sendToAll(PlaySpatialSoundCommand, {
+                    sound: trait.sound,
+                    entityId,
+                });
+            }
 
             disappearingPlatforms.set(entityId, {
                 ...state,
@@ -821,7 +823,12 @@ function tickProjectileSpawners(time: number) {
         J.setEntityVelocity(projectile, scaleVec3(direction, trait.speed));
         activeProjectiles.set(projectile, { removeAt: time + trait.lifetimeSeconds });
 
-        if (trait.sound) J.playSoundAtEntity(trait.sound, entityId);
+        if (trait.sound) {
+            J.net.sendToAll(PlaySpatialSoundCommand, {
+                sound: trait.sound,
+                entityId,
+            });
+        }
         nextProjectileAt.set(entityId, time + trait.fireEverySeconds);
     }
 }
@@ -1001,20 +1008,6 @@ function handleDialogueInteract(entityId: J.EntityId, playerId: J.EntityId) {
         },
         playerId,
     );
-}
-
-function handleServerCollisionSound(sourceId: J.EntityId, targetId: J.EntityId) {
-    const trait = J.getTrait(sourceId, PlaySoundOnCollisionTrait);
-    if (!trait?.enabled || !trait.sound) return;
-    if (trait.target === "player" && !isPlayer(targetId)) return;
-    if (trait.playAt === "local") return;
-
-    if (trait.playAt === "world") {
-        const position = J.getEntityPosition(sourceId);
-        if (position) J.playSoundAtPosition(trait.sound, position, { volume: trait.volume });
-    } else {
-        J.playSoundAtEntity(trait.sound, sourceId, { volume: trait.volume });
-    }
 }
 
 function isPlayer(entityId: J.EntityId) {

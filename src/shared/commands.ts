@@ -26,3 +26,12 @@ export const OpenDialogueCommand = J.net.defineCommand<{
     animationMode: "once" | "loop" | "hold";
     sound?: string;
 }>("template-open-dialogue");
+
+// Spatial sound broadcast: playSound* are client-only, so server systems that
+// want everyone to hear a world sound must route it through this command.
+export const PlaySpatialSoundCommand = J.net.defineCommand<{
+    sound: string;
+    entityId?: J.EntityId;
+    position?: J.Vec3;
+    volume?: number;
+}>("template-play-spatial-sound");
