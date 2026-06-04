@@ -77,10 +77,12 @@ const activeProjectiles = new Map<J.EntityId, ProjectileState>();
 const nextProjectileAt = new Map<J.EntityId, number>();
 const nextZombiePathAt = new Map<J.EntityId, number>();
 const nextLookAtAt = new Map<J.EntityId, number>();
+const deathGraceUntil = new Map<J.EntityId, number>();
 const lastZombieAttackAt = new Map<string, number>();
 const lastDeathDebugAt = new Map<string, number>();
 const DEBUG_DEATH_ON_COLLIDE = true;
 const MIN_DEATH_RESPAWN_SECONDS = 1.1;
+const DEATH_RESPAWN_GRACE_SECONDS = 0.75;
 let serverTime = 0;
 
 export function initServerSystems() {
@@ -106,6 +108,11 @@ export function initServerSystems() {
     J.onPlayerJoin((playerId) => {
         debugDeath("onPlayerJoin", { playerId });
         initializePlayer(playerId);
+    });
+
+    J.onPlayerLeave((playerId) => {
+        pendingRespawns.delete(playerId);
+        deathGraceUntil.delete(playerId);
     });
 
     J.onEntityCollisionStart(
@@ -420,6 +427,9 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
     const playerTrait = J.getTrait(playerId, PlayerTrait);
     const gateActive = isGateActive(entityId);
     const pendingRespawn = pendingRespawns.has(playerId);
+    const alive = J.getCharacterAlive(playerId);
+    const immuneUntil = deathGraceUntil.get(playerId) ?? 0;
+    const inRespawnGrace = time < immuneUntil;
 
     debugDeath("handleDeathCollision", {
         deathEntityId: entityId,
@@ -429,11 +439,16 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
         hasPlayerTrait: Boolean(playerTrait),
         gateActive,
         pendingRespawn,
+        alive,
+        inRespawnGrace,
+        immuneUntil,
         time,
     });
 
     if (!trait?.enabled || !gateActive) return;
     if (pendingRespawn) return;
+    if (alive === false) return;
+    if (inRespawnGrace) return;
 
     const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, trait.respawnDelaySeconds);
     pendingRespawns.set(playerId, { at: respawnAt });
@@ -458,6 +473,7 @@ function tickRespawns(time: number) {
 
         respawnPlayer(playerId);
         pendingRespawns.delete(playerId);
+        deathGraceUntil.set(playerId, time + DEATH_RESPAWN_GRACE_SECONDS);
     }
 }
 

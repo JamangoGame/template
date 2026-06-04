@@ -120,6 +120,7 @@ const avatarOverrideApplied = new Set<J.EntityId>();
 const attachmentCache = new Map<J.EntityId, AttachmentState>();
 const bgmStates = new Map<J.EntityId, BGMState>();
 const lastAliveState = new Map<J.EntityId, boolean | undefined>();
+const deathAnimationPlaying = new Set<J.EntityId>();
 
 let timerPanel: CounterState | undefined;
 let dialogueDOM: DialogueDOM | undefined;
@@ -188,6 +189,7 @@ export function initClientSystems() {
 
     J.onPlayerLeave((playerId) => {
         lastAliveState.delete(playerId);
+        deathAnimationPlaying.delete(playerId);
     });
 
     J.onGameRender(() => {
@@ -222,16 +224,20 @@ export function initClientSystems() {
 function tickDeathAnimations() {
     for (const [playerId] of J.getAllWithTraits([PlayerTrait])) {
         const alive = J.getCharacterAlive(playerId);
+        if (alive === undefined) continue;
+
         const last = lastAliveState.get(playerId);
         if (last === alive) continue;
 
-        if (alive === false) {
+        if (alive === false && !deathAnimationPlaying.has(playerId)) {
             J.characterPlayAnimation(playerId, DEATH_ANIMATION, {
                 mode: "hold",
                 speed: 0.8,
             });
-        } else if (last === false) {
+            deathAnimationPlaying.add(playerId);
+        } else if (alive === true && deathAnimationPlaying.has(playerId)) {
             J.characterStopAnimation(playerId, DEATH_ANIMATION, { fadeOut: 0.2 });
+            deathAnimationPlaying.delete(playerId);
         }
 
         lastAliveState.set(playerId, alive);
