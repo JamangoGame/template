@@ -101,11 +101,12 @@ export function showWorldInteractPrompt(
         worldPosition[2],
     ]);
 
+    const viewport = getViewportSize();
     const isVisible =
         screenPosition[0] >= -80 &&
         screenPosition[1] >= -80 &&
-        screenPosition[0] <= window.innerWidth + 80 &&
-        screenPosition[1] <= window.innerHeight + 80;
+        screenPosition[0] <= viewport.width + 80 &&
+        screenPosition[1] <= viewport.height + 80;
 
     if (!isVisible) {
         hideWorldInteractPrompt();
@@ -337,6 +338,25 @@ function injectStyles() {
 }
 `;
     J.uiElement.appendChild(styleElement);
+}
+
+function getViewportSize() {
+    const uiElement = J.uiElement;
+    const doc = uiElement?.ownerDocument ?? document;
+    const rootElement = doc.documentElement;
+
+    return {
+        width:
+            uiElement?.clientWidth ||
+            rootElement?.clientWidth ||
+            doc.body?.clientWidth ||
+            1920,
+        height:
+            uiElement?.clientHeight ||
+            rootElement?.clientHeight ||
+            doc.body?.clientHeight ||
+            1080,
+    };
 }
 
 function renderInteractPrompt(container: HTMLElement, text: string) {
