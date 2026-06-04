@@ -119,6 +119,20 @@ export function initServerSystems() {
         },
     );
 
+    J.onEntityCollisionPersisted(
+        { source: [DeathOnCollideTrait], target: [PlayerTrait] },
+        (sourceId, playerId) => {
+            handleDeathCollision(sourceId, playerId, serverTime);
+        },
+    );
+
+    J.onEntityCollisionPersisted(
+        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
+        (playerId, targetId) => {
+            handleDeathCollision(targetId, playerId, serverTime);
+        },
+    );
+
     J.onEntityCollisionStart(
         { source: [TimerStartTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
