@@ -55,6 +55,7 @@ type CounterState = {
     panel: HTMLDivElement;
     label: HTMLDivElement;
     value: HTMLDivElement;
+    lastPosition?: string;
 };
 
 type LeaderboardRowState = {
@@ -213,7 +214,7 @@ function ensureCounterState(
 
     const label = createText(panel, "jt-label");
     const value = createText(panel, "jt-value");
-    const state = { panel, label, value };
+    const state = { panel, label, value, lastPosition: position };
     counters.set(entityId, state);
     return state;
 }
@@ -232,7 +233,10 @@ function tickCounterHUD(time: number) {
         setDisplay(state.panel, trait.enabled);
         if (!trait.enabled) continue;
 
-        state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+        if (state.lastPosition !== trait.position) {
+            state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+            state.lastPosition = trait.position;
+        }
         setText(state.label, trait.label);
 
         let rawValue = 0;
