@@ -45,6 +45,7 @@ import {
     lerpVec3,
     normalizeVec3,
     scaleVec3,
+    setEntityHidden,
     yawQuatFromDirection,
 } from "../shared/utils";
 
@@ -550,8 +551,7 @@ function handleCollectable(entityId: J.EntityId, playerId: J.EntityId, time: num
     emitSignal(trait.signal, entityId, playerId, time);
 
     if (trait.hideOnCollect) {
-        J.setEntityVisible(entityId, false);
-        J.setEntityPhysicsEnabled(entityId, false);
+        setEntityHidden(entityId, true);
     }
 
     if (trait.removeOnCollect && trait.respawnSeconds <= 0) {
@@ -565,16 +565,14 @@ function tickCollectableRespawns(time: number) {
     for (const [entityId, respawnAt] of hiddenCollectables) {
         if (time < respawnAt) continue;
 
-        J.setEntityVisible(entityId, true);
-        J.setEntityPhysicsEnabled(entityId, true);
+        setEntityHidden(entityId, false);
         hiddenCollectables.delete(entityId);
     }
 }
 
 function initializeCollectables() {
     for (const [entityId] of J.getAllWithTraits([CollectableTrait])) {
-        J.setEntityVisible(entityId, true);
-        J.setEntityPhysicsEnabled(entityId, true);
+        setEntityHidden(entityId, false);
     }
 }
 
@@ -705,6 +703,7 @@ function initializeSignalGates() {
             ...trait,
             active: trait.startsEnabled,
         });
+        setEntityHidden(entityId, !trait.startsEnabled);
     }
 }
 
@@ -732,8 +731,7 @@ function emitSignal(
                   : !gate.active;
 
         J.setTrait(entityId, EnableBySignalTrait, { ...gate, active });
-        J.setEntityVisible(entityId, active);
-        J.setEntityPhysicsEnabled(entityId, active);
+        setEntityHidden(entityId, !active);
     }
 
     for (const [entityId, trait] of J.getAllWithTraits([ChainTrait])) {
@@ -843,8 +841,7 @@ function tickDisappearingPlatforms(time: number) {
         }
 
         if (state.mode === "armed" && time >= state.at) {
-            J.setEntityVisible(entityId, false);
-            J.setEntityPhysicsEnabled(entityId, false);
+            setEntityHidden(entityId, true);
             if (trait.sound) {
                 J.net.sendToAll(PlaySpatialSoundCommand, {
                     sound: trait.sound,
@@ -863,8 +860,7 @@ function tickDisappearingPlatforms(time: number) {
         if (state.mode === "hidden" && time >= state.at) {
             J.setEntityPosition(entityId, state.position);
             J.setEntityQuaternion(entityId, state.quaternion);
-            J.setEntityVisible(entityId, true);
-            J.setEntityPhysicsEnabled(entityId, true);
+            setEntityHidden(entityId, false);
             disappearingPlatforms.delete(entityId);
         }
     }

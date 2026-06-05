@@ -1,4 +1,11 @@
 import * as J from "jamango";
+import { VisibilityTrait } from "../traits";
+
+export function setEntityHidden(entityId: J.EntityId, hidden: boolean) {
+    J.setEntityPhysicsEnabled(entityId, !hidden);
+    // this has to be done as a trait because setEntityVisible is client only.
+    J.setTrait(entityId, VisibilityTrait, { visible: !hidden });
+}
 
 export type SignalPayload = {
     sourceId: J.EntityId;

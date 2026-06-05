@@ -18,6 +18,7 @@ import {
     PlayerCollectablesTrait,
     PlayerTimerTrait,
     SpinningTrait,
+    VisibilityTrait,
     ZombieTrait,
 } from "../traits";
 import {
@@ -122,6 +123,7 @@ const attachmentCache = new Map<J.EntityId, AttachmentState>();
 const bgmStates = new Map<J.EntityId, BGMState>();
 const lastAliveState = new Map<J.EntityId, boolean | undefined>();
 const deathAnimationPlaying = new Set<J.EntityId>();
+const visibilityCache = new Map<J.EntityId, boolean>();
 
 let timerPanel: CounterState | undefined;
 let dialogueDOM: DialogueDOM | undefined;
@@ -223,6 +225,7 @@ export function initClientSystems() {
         tickHeldItems();
         tickBGM();
         tickDeathAnimations();
+        tickVisibility();
     });
 }
 
@@ -686,6 +689,17 @@ function promptTitle(value: string, fallback: string) {
 function isClientGateActive(entityId: J.EntityId) {
     const gate = J.getTrait(entityId, EnableBySignalTrait);
     return !gate || gate.active;
+}
+
+// Apply the server-synced VisibilityTrait flag to client-only visibility.
+function tickVisibility() {
+    for (const [entityId, trait] of J.getAllWithTraits([VisibilityTrait])) {
+        const last = visibilityCache.get(entityId);
+        if (last === trait.visible) continue;
+
+        visibilityCache.set(entityId, trait.visible);
+        J.setEntityVisible(entityId, trait.visible);
+    }
 }
 
 function advanceDialogue() {

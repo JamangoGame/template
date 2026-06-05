@@ -175,6 +175,14 @@ export const EnableBySignalTrait = J.defineTrait(
     },
 );
 
+// Synced flag driven by setEntityHidden(), applied to visibility in tickVisibility().
+export const VisibilityTrait = J.defineTrait(
+    "visibility",
+    S.object({
+        visible: S.boolean({ label: "Visible", defaultValue: true, hidden: true }),
+    }),
+);
+
 export const SignalSendOnCollisionTrait = J.defineTrait(
     "signalSendOnCollision",
     S.object({
