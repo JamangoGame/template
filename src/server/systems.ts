@@ -80,22 +80,15 @@ const nextZombiePathAt = new Map<J.EntityId, number>();
 const nextLookAtAt = new Map<J.EntityId, number>();
 const deathGraceUntil = new Map<J.EntityId, number>();
 const lastZombieAttackAt = new Map<string, number>();
-const lastDeathDebugAt = new Map<string, number>();
-const DEBUG_DEATH_ON_COLLIDE = true;
 const MIN_DEATH_RESPAWN_SECONDS = 1.1;
 const DEATH_RESPAWN_GRACE_SECONDS = 0.75;
 let serverTime = 0;
 
 export function initServerSystems() {
-    debugDeath("initServerSystems called", { isHost: J.net.isHost });
     if (!J.net.isHost) return;
 
     J.onGameStart((_worldOptions) => {
         const players = J.getAllPlayers();
-        debugDeath("onGameStart", {
-            playerIds: players,
-            deathEntityIds: J.getAllWithTraits([DeathOnCollideTrait]).map(([entityId]) => entityId),
-        });
         defineConfiguredLeaderboards();
         initializeSignalGates();
         initializeMovingPlatforms(0);
@@ -107,7 +100,6 @@ export function initServerSystems() {
     });
 
     J.onPlayerJoin((playerId) => {
-        debugDeath("onPlayerJoin", { playerId });
         initializePlayer(playerId);
     });
 
@@ -126,60 +118,17 @@ export function initServerSystems() {
     J.onEntityCollisionStart(
         { source: [DeathOnCollideTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
-            debugDeathCollision("start death->player", sourceId, playerId, false);
             handleDeathCollision(sourceId, playerId, serverTime);
         },
     );
 
-    J.onEntityCollisionStart(
-        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
-        (playerId, targetId) => {
-            debugDeathCollision("start player->death", targetId, playerId, false);
-            handleDeathCollision(targetId, playerId, serverTime);
-        },
-    );
-
+    // Persisted catches the case where a player respawns into/overlapping a death
+    // volume during the grace window: the start event is rejected by the grace
+    // guard and never fires again while overlapping, so this re-checks each tick.
     J.onEntityCollisionPersisted(
         { source: [DeathOnCollideTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
-            debugDeathCollision("persisted death->player", sourceId, playerId, true);
             handleDeathCollision(sourceId, playerId, serverTime);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
-        (playerId, targetId) => {
-            debugDeathCollision("persisted player->death", targetId, playerId, true);
-            handleDeathCollision(targetId, playerId, serverTime);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { source: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("start death->any", sourceId, targetId, false);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { target: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("start any->death", targetId, sourceId, false);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { source: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("persisted death->any", sourceId, targetId, true);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { target: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("persisted any->death", targetId, sourceId, true);
         },
     );
 
@@ -318,9 +267,6 @@ export function initServerSystems() {
 function initializePlayer(playerId: J.EntityId) {
     if (!J.getTrait(playerId, PlayerTrait)) {
         J.setTrait(playerId, PlayerTrait, { score: 0 });
-        debugDeath("PlayerTrait applied", { playerId });
-    } else {
-        debugDeath("PlayerTrait already present", { playerId });
     }
 
     if (!J.getTrait(playerId, PlayerCollectablesTrait)) {
@@ -425,26 +371,11 @@ function handleCheckpoint(entityId: J.EntityId, playerId: J.EntityId, time: numb
 
 function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: number) {
     const trait = J.getTrait(entityId, DeathOnCollideTrait);
-    const playerTrait = J.getTrait(playerId, PlayerTrait);
     const gateActive = isGateActive(entityId);
     const pendingRespawn = pendingRespawns.has(playerId);
     const alive = J.getCharacterAlive(playerId);
     const immuneUntil = deathGraceUntil.get(playerId) ?? 0;
     const inRespawnGrace = time < immuneUntil;
-
-    debugDeath("handleDeathCollision", {
-        deathEntityId: entityId,
-        playerId,
-        hasDeathTrait: Boolean(trait),
-        deathEnabled: trait?.enabled,
-        hasPlayerTrait: Boolean(playerTrait),
-        gateActive,
-        pendingRespawn,
-        alive,
-        inRespawnGrace,
-        immuneUntil,
-        time,
-    });
 
     if (!trait?.enabled || !gateActive) return;
     if (pendingRespawn) return;
@@ -459,12 +390,6 @@ function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: 
     if (trait.resetCollectables) resetCollectables(playerId);
 
     J.setCharacterAlive(playerId, false);
-    debugDeath("respawn queued", {
-        deathEntityId: entityId,
-        playerId,
-        respawnAt,
-        alive: J.getCharacterAlive(playerId),
-    });
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
@@ -485,7 +410,7 @@ function respawnPlayer(playerId: J.EntityId) {
     if (checkpointId >= 0) {
         const trait = J.getTrait(checkpointId, CheckpointTrait);
         if (trait?.enabled) {
-            respawnPlayerAt(playerId, checkpointId, trait.offset, true, "checkpoint");
+            respawnPlayerAt(playerId, checkpointId, trait.offset, true);
             return;
         }
     }
@@ -497,12 +422,11 @@ function respawnPlayer(playerId: J.EntityId) {
             spawn.entityId,
             spawn.trait.offset,
             spawn.trait.faceSpawnDirection,
-            "spawn",
         );
         return;
     }
 
-    respawnPlayerAtWorldSpawn(playerId, checkpointId);
+    respawnPlayerAtWorldSpawn(playerId);
 }
 
 function respawnPlayerAt(
@@ -510,12 +434,10 @@ function respawnPlayerAt(
     entityId: J.EntityId,
     offset: J.Vec3,
     faceSpawnDirection: boolean,
-    source: string,
 ) {
     const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
     if (!target) {
         J.setCharacterAlive(playerId, true);
-        debugDeath("respawn target missing position", { playerId, entityId, source });
         return;
     }
 
@@ -527,18 +449,9 @@ function respawnPlayerAt(
         position: target.position,
         quaternion: target.quaternion,
     });
-
-    debugDeath("respawn applied", {
-        playerId,
-        entityId,
-        source,
-        position: target.position,
-        hasQuaternion: Boolean(target.quaternion),
-        alive: J.getCharacterAlive(playerId),
-    });
 }
 
-function respawnPlayerAtWorldSpawn(playerId: J.EntityId, checkpointId: J.EntityId) {
+function respawnPlayerAtWorldSpawn(playerId: J.EntityId) {
     const spawn = J.getWorldSpawn();
 
     J.setCharacterAlive(playerId, true);
@@ -546,14 +459,6 @@ function respawnPlayerAtWorldSpawn(playerId: J.EntityId, checkpointId: J.EntityI
     J.net.sendToAll(RespawnPlayerCommand, {
         playerId,
         position: spawn.position,
-    });
-
-    debugDeath("respawn applied at world spawn fallback", {
-        playerId,
-        checkpointId,
-        position: spawn.position,
-        angle: spawn.angle,
-        alive: J.getCharacterAlive(playerId),
     });
 }
 
@@ -1150,51 +1055,6 @@ function handleNotificationInteract(entityId: J.EntityId, playerId: J.EntityId) 
         },
         playerId,
     );
-}
-
-function debugDeathCollision(
-    label: string,
-    deathEntityId: J.EntityId,
-    otherEntityId: J.EntityId,
-    throttle: boolean,
-) {
-    const payload = {
-        deathEntityId,
-        otherEntityId,
-        otherHasPlayerTrait: Boolean(J.getTrait(otherEntityId, PlayerTrait)),
-        deathTrait: J.getTrait(deathEntityId, DeathOnCollideTrait),
-        time: serverTime,
-    };
-
-    if (throttle) {
-        debugDeathThrottled(`${label}:${deathEntityId}:${otherEntityId}`, label, payload, 1);
-        return;
-    }
-
-    debugDeath(label, payload);
-}
-
-function debugDeathThrottled(
-    key: string,
-    label: string,
-    payload: Record<string, unknown>,
-    intervalSeconds: number,
-) {
-    const lastAt = lastDeathDebugAt.get(key) ?? -Infinity;
-    if (serverTime - lastAt < intervalSeconds) return;
-
-    lastDeathDebugAt.set(key, serverTime);
-    debugDeath(label, payload);
-}
-
-function debugDeath(label: string, payload?: Record<string, unknown>) {
-    if (!DEBUG_DEATH_ON_COLLIDE) return;
-
-    if (payload) {
-        console.log(`[template death debug] ${label}`, payload);
-    } else {
-        console.log(`[template death debug] ${label}`);
-    }
 }
 
 function handleDialogueInteract(entityId: J.EntityId, playerId: J.EntityId) {
