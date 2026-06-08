@@ -300,7 +300,7 @@ function initializePlayer(playerId: J.EntityId) {
     applyDefaultPermissions(playerId);
 
     if (spawn) {
-        placePlayerAt(playerId, spawn.entityId, spawn.trait.offset, spawn.trait.rotation);
+        respawnPlayer(playerId);
     }
 }
 
@@ -326,19 +326,6 @@ function findSpawn() {
     if (!first) return undefined;
 
     return { entityId: first[0], trait: first[1] };
-}
-
-function placePlayerAt(
-    playerId: J.EntityId,
-    entityId: J.EntityId,
-    offset: J.Vec3,
-    rotation: J.Vec3,
-) {
-    const target = getPlacementTarget(entityId, offset, rotation);
-    if (!target) return;
-
-    J.setEntityPosition(playerId, target.position);
-    J.setEntityQuaternion(playerId, target.quaternion);
 }
 
 function getPlacementTarget(
@@ -443,25 +430,30 @@ function respawnPlayerAt(
         return;
     }
 
-    J.setCharacterAlive(playerId, true);
-    J.setEntityPosition(playerId, target.position);
-    J.setEntityQuaternion(playerId, target.quaternion);
-    J.net.sendToAll(RespawnPlayerCommand, {
+    J.net.send(
+        RespawnPlayerCommand,
+        {
+            playerId,
+            position: target.position,
+            quaternion: target.quaternion,
+        },
         playerId,
-        position: target.position,
-        quaternion: target.quaternion,
-    });
+    );
+    J.setCharacterAlive(playerId, true);
 }
 
 function respawnPlayerAtWorldSpawn(playerId: J.EntityId) {
     const spawn = J.getWorldSpawn();
 
-    J.setCharacterAlive(playerId, true);
-    J.setEntityPosition(playerId, spawn.position);
-    J.net.sendToAll(RespawnPlayerCommand, {
+    J.net.send(
+        RespawnPlayerCommand,
+        {
+            playerId,
+            position: spawn.position,
+        },
         playerId,
-        position: spawn.position,
-    });
+    );
+    J.setCharacterAlive(playerId, true);
 }
 
 function handleTimerStart(entityId: J.EntityId, playerId: J.EntityId, time: number) {

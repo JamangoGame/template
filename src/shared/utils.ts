@@ -112,6 +112,15 @@ export function eulerDegreesToQuat(rotation: J.Vec3): J.Quat {
     ];
 }
 
+export function quatForward(q: J.Quat): J.Vec3 {
+    const [x, y, z, w] = q;
+    return [
+        2 * (x * z + w * y),
+        2 * (y * z - w * x),
+        1 - 2 * (x * x + y * y),
+    ];
+}
+
 export function yawQuatFromDirection(direction: J.Vec3): J.Quat {
     const normalized = normalizeVec3(direction);
     const yaw = Math.atan2(normalized[0], normalized[2]);
