@@ -59,7 +59,6 @@ export const SpawnTrait = J.defineTrait(
     "spawn",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        team: S.string({ label: "Team", defaultValue: "" }),
         priority: S.number({
             label: "Priority",
             defaultValue: 0,
@@ -87,7 +86,6 @@ export const CheckpointTrait = J.defineTrait(
     "checkpoint",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        team: S.string({ label: "Team", defaultValue: "" }),
         priority: S.number({
             label: "Priority",
             defaultValue: 0,
