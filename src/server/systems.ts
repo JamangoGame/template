@@ -124,9 +124,6 @@ export function initServerSystems() {
         },
     );
 
-    // Persisted catches the case where a player respawns into/overlapping a death
-    // volume during the grace window: the start event is rejected by the grace
-    // guard and never fires again while overlapping, so this re-checks each tick.
     J.onEntityCollisionPersisted(
         { source: [DeathOnCollideTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {

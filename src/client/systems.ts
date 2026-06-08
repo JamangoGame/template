@@ -164,13 +164,11 @@ export function initClientSystems() {
     });
 
     J.net.listen(RespawnPlayerCommand, (data) => {
-        console.log("Respawn player command received", data);
         const localPlayer = J.getLocalPlayer();
         if (data.playerId !== localPlayer) return;
 
         J.setEntityPosition(localPlayer, data.position, false);
         if (data.quaternion) {
-            // set entity quaternion on players isn't reliable
             const lookTarget = addVec3(data.position, quatForward(data.quaternion));
             J.entityLookAt(localPlayer, lookTarget);
         }
