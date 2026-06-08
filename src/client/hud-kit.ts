@@ -162,8 +162,6 @@ function injectStyles() {
     border-radius: 8px;
     background: rgba(14, 18, 26, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(8px);
 }
 .jt-pos-top-left { top: 18px; left: 18px; }
 .jt-pos-top-right { top: 18px; right: 18px; }
@@ -199,7 +197,6 @@ function injectStyles() {
     font-size: 16px;
     line-height: 22px;
     text-align: center;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.25);
 }
 .jt-leaderboard-title {
     font-size: 13px;
@@ -231,7 +228,6 @@ function injectStyles() {
     border-radius: 8px;
     background: rgba(14, 18, 26, 0.9);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.32);
 }
 .jt-dialogue-title {
     font-size: 15px;
@@ -277,16 +273,6 @@ function injectStyles() {
     text-align: center;
     line-height: 1.05;
     letter-spacing: 0;
-    text-shadow:
-        2px 0 0 #000,
-        -2px 0 0 #000,
-        0 2px 0 #000,
-        0 -2px 0 #000,
-        1px 1px 0 #000,
-        -1px 1px 0 #000,
-        1px -1px 0 #000,
-        -1px -1px 0 #000,
-        0 6px 18px rgba(0, 0, 0, 0.5);
     -webkit-text-stroke: 1.5px #000;
     pointer-events: none;
     z-index: 60;
@@ -316,7 +302,6 @@ function injectStyles() {
     border-radius: 6px;
     border: 2px solid #888;
     background: linear-gradient(180deg, #f4f4f4 0%, #d4d4d4 100%);
-    box-shadow: 0 3px 0 #555, 0 4px 8px rgba(0, 0, 0, 0.4);
     color: #20242b;
     font-size: 22px;
     font-weight: 900;

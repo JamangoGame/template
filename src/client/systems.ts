@@ -127,11 +127,14 @@ const deathAnimationPlaying = new Set<J.EntityId>();
 const visibilityCache = new Map<J.EntityId, boolean>();
 
 let timerPanel: CounterState | undefined;
+let timerNextUpdateAt = 0;
 let dialogueDOM: DialogueDOM | undefined;
 let dialogue: DialogueState | undefined;
 let clientTime = 0;
 
 const DEATH_ANIMATION = "locomotion_default_death";
+// Live timer shows hundredths but is throttled to a few DOM writes per second.
+const TIMER_UPDATE_INTERVAL = 1 / 5;
 
 type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
 
@@ -343,6 +346,10 @@ function tickTimerHUD(time: number) {
     }
 
     setDisplay(timerPanel.panel, true);
+
+    // Throttle DOM writes while running; when stopped, always show the final value.
+    if (timer.running && time < timerNextUpdateAt) return;
+    timerNextUpdateAt = time + TIMER_UPDATE_INTERVAL;
 
     const elapsed = timer.running
         ? Math.max(0, time - timer.startTime)
