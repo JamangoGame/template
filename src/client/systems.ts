@@ -7,7 +7,7 @@ import {
     DialogueNPCTrait,
     DisplayNotificationTrait,
     EnableBySignalTrait,
-    HeldItemVisualTrait,
+    HeldItemTrait,
     LeaderboardTrait,
     NPCAnimationLoopTrait,
     NPCNameTrait,
@@ -37,7 +37,6 @@ import {
     emitBuiltInSignal,
     quatForward,
     secondsToClock,
-    stableString,
     yawQuatFromDirection,
 } from "../shared/utils";
 import {
@@ -105,9 +104,10 @@ type BGMState = {
 };
 
 type AttachmentState = {
-    key: string;
-    handle: number;
-    animation?: string;
+    meshKey: string;
+    tpHandle: number;
+    fpHandle: number;
+    animation: string;
 };
 
 const counters = new Map<J.EntityId, CounterState>();
@@ -761,74 +761,95 @@ function initGameStartNotifications(time: number) {
     }
 }
 
+// Held items are synced via the trait itself: every client reads the trait and
+// attaches the mesh locally, so everyone sees the third-person item. The local
+// holder also gets a first-person attachment (camera-relative, only it sees that).
 function tickHeldItems() {
+    const localPlayer = J.getLocalPlayer();
     const active = new Set<J.EntityId>();
 
-    for (const [entityId, trait] of J.getAllWithTraits([HeldItemVisualTrait])) {
+    for (const [entityId, trait] of J.getAllWithTraits([HeldItemTrait])) {
         if (!trait.enabled) continue;
 
-        const itemId = trait.itemType === "glb" ? trait.glbId : trait.prop;
+        const itemId = trait.source === "prop" ? trait.prop : trait.item;
         if (!nonEmpty(itemId)) continue;
 
-        active.add(entityId);
-        const key = [
-            trait.itemType,
+        const wantFirstPerson = trait.firstPerson && entityId === localPlayer;
+        const meshKey = [
+            trait.source,
             itemId,
             trait.slot,
             trait.position.join(","),
             trait.rotation.join(","),
-            trait.scale.join(","),
-            stableString(trait.holdAnimation),
+            trait.scale,
+            wantFirstPerson ? trait.fpPosition.join(",") : "no-fp",
+            trait.fpRotation.join(","),
+            trait.fpScale,
         ].join("|");
 
         const existing = attachmentCache.get(entityId);
-        if (existing?.key === key) continue;
-        if (existing) J.removeCharacterMeshAttachment(entityId, existing.handle);
+        const meshUnchanged = existing?.meshKey === meshKey;
+        const poseUnchanged = existing?.animation === trait.holdPose;
+        if (meshUnchanged && poseUnchanged) {
+            active.add(entityId);
+            continue;
+        }
 
-        const rotation = eulerDegreesToQuat(trait.rotation);
-        const slot = trait.slot as J.CharacterSlotId;
-        const handle =
-            trait.itemType === "glb"
-                ? J.addCharacterMeshAttachmentGlb(
-                      entityId,
-                      { id: itemId },
-                      slot,
-                      trait.position,
-                      rotation,
-                      trait.scale,
-                  )
-                : J.addCharacterMeshAttachmentProp(
-                      entityId,
-                      itemId,
-                      slot,
-                      trait.position,
-                      rotation,
-                      trait.scale,
-                  );
+        if (!meshUnchanged) {
+            if (existing) detachHeldItem(entityId, existing);
 
-        attachmentCache.set(entityId, {
-            key,
-            handle,
-            animation: trait.holdAnimation,
-        });
+            const slot = trait.slot as J.CharacterSlotId;
+            const rotation = eulerDegreesToQuat(trait.rotation);
+            const tpHandle =
+                trait.source === "prop"
+                    ? J.addCharacterMeshAttachmentProp(entityId, itemId, slot, trait.position, rotation, trait.scale)
+                    : J.addCharacterMeshAttachmentGlb(entityId, { id: itemId }, slot, trait.position, rotation, trait.scale);
 
-        if (trait.holdAnimation) {
-            J.characterPlayAnimation(entityId, trait.holdAnimation, {
-                mode: "loop",
-                fadeIn: 0.1,
+            // -1 = attach failed (asset not loaded yet); don't cache, retry next tick.
+            if (tpHandle < 0) continue;
+
+            let fpHandle = -1;
+            if (wantFirstPerson) {
+                const fpRotation = eulerDegreesToQuat(trait.fpRotation);
+                fpHandle =
+                    trait.source === "prop"
+                        ? J.addFirstPersonMeshAttachmentProp(entityId, itemId, trait.fpPosition, fpRotation, trait.fpScale)
+                        : J.addFirstPersonMeshAttachmentGlb(entityId, { id: itemId }, trait.fpPosition, fpRotation, trait.fpScale);
+            }
+
+            attachmentCache.set(entityId, {
+                meshKey,
+                tpHandle,
+                fpHandle,
+                animation: existing?.animation ?? "",
             });
         }
+
+        // Update the hold pose only when it actually changes, so swapping items
+        // (mesh rebuild) doesn't restart the looping arm pose.
+        if (!poseUnchanged) {
+            const state = attachmentCache.get(entityId);
+            if (state) {
+                if (state.animation) J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
+                if (trait.holdPose) J.characterPlayAnimation(entityId, trait.holdPose, { mode: "loop", fadeIn: 0.1 });
+                state.animation = trait.holdPose;
+            }
+        }
+
+        active.add(entityId);
     }
 
     for (const [entityId, state] of attachmentCache) {
         if (active.has(entityId)) continue;
-
-        J.removeCharacterMeshAttachment(entityId, state.handle);
-        if (state.animation) {
-            J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
-        }
+        detachHeldItem(entityId, state);
+        if (state.animation) J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
         attachmentCache.delete(entityId);
     }
+}
+
+function detachHeldItem(entityId: J.EntityId, state: AttachmentState) {
+    J.removeCharacterMeshAttachment(entityId, state.tpHandle);
+    if (state.fpHandle >= 0) J.removeFirstPersonMeshAttachment(entityId, state.fpHandle);
 }
 
 function tickBGM() {
