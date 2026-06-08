@@ -186,7 +186,7 @@ function injectStyles() {
 }
 .jt-toast {
     position: fixed;
-    top: 76px;
+    top: 112px;
     left: 50%;
     transform: translateX(-50%);
     max-width: min(560px, calc(100vw - 32px));
