@@ -126,11 +126,16 @@ let timerPanel: CounterState | undefined;
 let timerNextUpdateAt = 0;
 let dialogueDOM: DialogueDOM | undefined;
 let dialogue: DialogueState | undefined;
+let dialogueReopenNpc: J.EntityId | undefined;
+let dialogueReopenBlockedUntil = 0;
 let clientTime = 0;
 
 const DEATH_ANIMATION = "locomotion_default_death";
 // Live timer shows hundredths but is throttled to a few DOM writes per second.
 const TIMER_UPDATE_INTERVAL = 1 / 5;
+// After closing a dialogue, ignore reopen requests for the same NPC briefly, so
+// the same tap that closes it on mobile (close = interact) doesn't reopen it.
+const DIALOGUE_REOPEN_COOLDOWN = 0.5;
 
 export function initClientSystems() {
     if (!J.net.isClient) return;
@@ -183,16 +188,14 @@ export function initClientSystems() {
         openDialogue(data, clientTime);
     });
 
-    J.onControlPress("Enter", () => {
-        advanceDialogue();
-    });
-
-    J.onControlPress("Space", () => {
-        advanceDialogue();
-    });
-
-    J.onControlPress("Escape", () => {
-        closeDialogue();
+    // The primary action (left click on desktop, the on-screen action button on
+    // mobile) both opens dialogue when aiming at an NPC and advances an open one.
+    // Enter/Space/Escape are reserved by the engine (chat, jump, pointer-unlock)
+    // and never reach onControlPress, so they can't be used here.
+    J.onCharacterUse({ character: [PlayerTrait] }, (playerId, primary) => {
+        if (!primary || playerId !== J.getLocalPlayer()) return;
+        if (dialogue) advanceDialogue();
+        else openLookedAtDialogue();
     });
 
     J.onPlayerLeave((playerId) => {
@@ -394,7 +397,7 @@ function ensureLeaderboardState(
     const existing = leaderboards.get(entityId);
     if (existing) return existing;
 
-    const panel = createHUDPanel("jt-panel jt-pos-left-middle");
+    const panel = createHUDPanel("jt-panel jt-leaderboard jt-pos-left-middle");
     if (!panel) return undefined;
 
     const titleElement = createText(panel, "jt-leaderboard-title", title);
@@ -404,9 +407,9 @@ function ensureLeaderboardState(
     for (let i = 0; i < rowCount; i += 1) {
         const row = document.createElement("div");
         row.className = "jt-leaderboard-row";
-        const place = createText(row, "", `${i + 1}.`);
-        const name = createText(row, "", "-");
-        const score = createText(row, "", "-");
+        const place = createText(row, "jt-lb-place", `${i + 1}.`);
+        const name = createText(row, "jt-lb-name", "-");
+        const score = createText(row, "jt-lb-score", "-");
         panel.appendChild(row);
         rows.push({ place, name, score });
     }
@@ -549,6 +552,14 @@ function openDialogue(data: {
 }, time: number) {
     if (data.lines.length === 0) return;
 
+    // Already mid-conversation with this NPC: don't restart from the first line
+    // when interact re-fires (e.g. still looking at them).
+    if (dialogue && dialogue.npcId === data.npcId) return;
+
+    // Just closed this NPC's dialogue: ignore an immediate reopen (the closing
+    // tap on mobile doubles as an interact).
+    if (data.npcId === dialogueReopenNpc && time < dialogueReopenBlockedUntil) return;
+
     if (data.sound) J.playSound(data.sound);
 
     dialogue = {
@@ -583,9 +594,12 @@ function ensureDialogueDOM() {
     backdrop.className = "jt-dialogue-backdrop";
     const panel = document.createElement("div");
     panel.className = "jt-dialogue-panel";
+    // Tapping the panel advances. Reliable cross-platform path on mobile,
+    // where the primary action button doesn't fire onCharacterUse without an item.
+    panel.addEventListener("click", () => advanceDialogue());
     const title = createText(panel, "jt-dialogue-title");
     const line = createText(panel, "jt-dialogue-line");
-    const hint = createText(panel, "jt-dialogue-hint", "Enter or Space to continue. Escape to close.");
+    const hint = createText(panel, "jt-dialogue-hint", "Tap or click to continue.");
 
     backdrop.appendChild(panel);
     root.appendChild(backdrop);
@@ -730,8 +744,47 @@ function closeDialogue() {
     if (dialogue?.animation && dialogue.animationMode === "loop") {
         J.characterStopAnimation(dialogue.npcId, dialogue.animation, { fadeOut: 0.1 });
     }
+    if (dialogue) {
+        dialogueReopenNpc = dialogue.npcId;
+        dialogueReopenBlockedUntil = clientTime + DIALOGUE_REOPEN_COOLDOWN;
+    }
     dialogue = undefined;
     renderDialogue();
+}
+
+// Opens dialogue with the NPC the player is aiming at, reading the synced
+// DialogueNPCTrait directly. Lets the primary action open dialogue on mobile
+// (and desktop click), since the engine interact (F) is keyboard-only.
+function openLookedAtDialogue() {
+    const localPlayer = J.getLocalPlayer();
+    if (localPlayer === undefined || localPlayer === null) return;
+
+    const targetId = J.getCharacterViewRay(localPlayer)?.hitEntityId;
+    if (targetId === undefined || targetId === null) return;
+
+    const trait = J.getTrait(targetId, DialogueNPCTrait);
+    if (!trait?.enabled || !isClientGateActive(targetId)) return;
+    if (trait.lines.length === 0) return;
+
+    const npcPosition = J.getEntityPosition(targetId);
+    const playerPosition = J.getEntityPosition(localPlayer);
+    if (!npcPosition || !playerPosition) return;
+    if (distanceSquared(playerPosition, npcPosition) > trait.range * trait.range) return;
+
+    openDialogue(
+        {
+            npcId: targetId,
+            title: trait.title,
+            lines: trait.lines,
+            animation: trait.animation,
+            animationMode:
+                trait.animationMode === "loop" || trait.animationMode === "hold"
+                    ? trait.animationMode
+                    : "once",
+            sound: trait.sound,
+        },
+        clientTime,
+    );
 }
 
 function maybePlayCollisionSound(sourceId: J.EntityId, targetId: J.EntityId) {

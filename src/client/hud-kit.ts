@@ -184,6 +184,7 @@ function injectStyles() {
     left: 50%;
     transform: translateX(-50%);
     text-align: center;
+    z-index: 100;
 }
 .jt-toast {
     position: fixed;
@@ -199,20 +200,54 @@ function injectStyles() {
     line-height: 22px;
     text-align: center;
 }
+.jt-leaderboard {
+    min-width: 0;
+    width: min(220px, calc(50vw - 24px));
+    padding: 8px 10px;
+}
 .jt-leaderboard-title {
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 800;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
 }
 .jt-leaderboard-row {
     display: grid;
-    grid-template-columns: 22px minmax(72px, 1fr) auto;
-    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: 6px;
     align-items: center;
-    min-height: 22px;
-    font-size: 13px;
-    line-height: 18px;
+    min-height: 19px;
+    font-size: 12px;
+    line-height: 16px;
+}
+.jt-lb-place { color: rgba(255, 255, 255, 0.55); }
+.jt-lb-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.jt-lb-score {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+@media (max-width: 640px) {
+    .jt-leaderboard {
+        width: min(150px, calc(50vw - 16px));
+        padding: 6px 8px;
+    }
+    .jt-leaderboard-title {
+        font-size: 10px;
+        line-height: 14px;
+        margin-bottom: 4px;
+    }
+    .jt-leaderboard-row {
+        grid-template-columns: 14px minmax(0, 1fr) auto;
+        gap: 4px;
+        min-height: 15px;
+        font-size: 10px;
+        line-height: 14px;
+    }
 }
 .jt-dialogue-backdrop {
     position: fixed;
@@ -229,6 +264,8 @@ function injectStyles() {
     border-radius: 8px;
     background: rgba(14, 18, 26, 0.9);
     border: 1px solid rgba(255, 255, 255, 0.18);
+    pointer-events: auto;
+    cursor: pointer;
 }
 .jt-dialogue-title {
     font-size: 15px;
