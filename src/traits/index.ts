@@ -69,9 +69,10 @@ export const SpawnTrait = J.defineTrait(
             defaultValue: [0, 2, 0],
             control: "vector",
         }),
-        faceSpawnDirection: S.boolean({
-            label: "Face spawn direction",
-            defaultValue: true,
+        rotation: S.vec3({
+            label: "Spawn rotation degrees",
+            defaultValue: [0, 0, 0],
+            control: "vector",
         }),
     }),
     {
@@ -94,6 +95,11 @@ export const CheckpointTrait = J.defineTrait(
         offset: S.vec3({
             label: "Respawn offset",
             defaultValue: [0, 2, 0],
+            control: "vector",
+        }),
+        rotation: S.vec3({
+            label: "Respawn rotation degrees",
+            defaultValue: [0, 0, 0],
             control: "vector",
         }),
         sound: audioAsset("Checkpoint sound"),

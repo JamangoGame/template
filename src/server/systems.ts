@@ -42,6 +42,7 @@ import {
     addVec3,
     distanceSquared,
     emitBuiltInSignal,
+    eulerDegreesToQuat,
     lerpVec3,
     normalizeVec3,
     scaleVec3,
@@ -299,7 +300,7 @@ function initializePlayer(playerId: J.EntityId) {
     applyDefaultPermissions(playerId);
 
     if (spawn) {
-        placePlayerAt(playerId, spawn.entityId, spawn.trait.offset, spawn.trait.faceSpawnDirection);
+        placePlayerAt(playerId, spawn.entityId, spawn.trait.offset, spawn.trait.rotation);
     }
 }
 
@@ -331,26 +332,26 @@ function placePlayerAt(
     playerId: J.EntityId,
     entityId: J.EntityId,
     offset: J.Vec3,
-    faceSpawnDirection = true,
+    rotation: J.Vec3,
 ) {
-    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
+    const target = getPlacementTarget(entityId, offset, rotation);
     if (!target) return;
 
     J.setEntityPosition(playerId, target.position);
-    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
+    J.setEntityQuaternion(playerId, target.quaternion);
 }
 
 function getPlacementTarget(
     entityId: J.EntityId,
     offset: J.Vec3,
-    faceSpawnDirection = true,
+    rotation: J.Vec3,
 ) {
     const position = J.getEntityPosition(entityId);
     if (!position) return undefined;
 
     return {
         position: addVec3(position, offset),
-        quaternion: faceSpawnDirection ? J.getEntityQuaternion(entityId) : undefined,
+        quaternion: eulerDegreesToQuat(rotation),
     };
 }
 
@@ -411,7 +412,7 @@ function respawnPlayer(playerId: J.EntityId) {
     if (checkpointId >= 0) {
         const trait = J.getTrait(checkpointId, CheckpointTrait);
         if (trait?.enabled) {
-            respawnPlayerAt(playerId, checkpointId, trait.offset, true);
+            respawnPlayerAt(playerId, checkpointId, trait.offset, trait.rotation);
             return;
         }
     }
@@ -422,7 +423,7 @@ function respawnPlayer(playerId: J.EntityId) {
             playerId,
             spawn.entityId,
             spawn.trait.offset,
-            spawn.trait.faceSpawnDirection,
+            spawn.trait.rotation,
         );
         return;
     }
@@ -434,9 +435,9 @@ function respawnPlayerAt(
     playerId: J.EntityId,
     entityId: J.EntityId,
     offset: J.Vec3,
-    faceSpawnDirection: boolean,
+    rotation: J.Vec3,
 ) {
-    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
+    const target = getPlacementTarget(entityId, offset, rotation);
     if (!target) {
         J.setCharacterAlive(playerId, true);
         return;
@@ -444,7 +445,7 @@ function respawnPlayerAt(
 
     J.setCharacterAlive(playerId, true);
     J.setEntityPosition(playerId, target.position);
-    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
+    J.setEntityQuaternion(playerId, target.quaternion);
     J.net.sendToAll(RespawnPlayerCommand, {
         playerId,
         position: target.position,
