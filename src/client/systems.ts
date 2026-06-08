@@ -1,6 +1,5 @@
 import * as J from "jamango";
 import {
-    AvatarOverrideTrait,
     BGMPlaylistTrait,
     BobbingTrait,
     ChainTrait,
@@ -19,7 +18,6 @@ import {
     PlayerTimerTrait,
     SpinningTrait,
     VisibilityTrait,
-    ZombieTrait,
 } from "../traits";
 import {
     ApplyVelocityImpulseCommand,
@@ -118,8 +116,6 @@ const worldLeaderboards = new Map<J.EntityId, Text3DState>();
 const leaderboardHandles = new Map<string, J.LeaderboardId>();
 const nameplateCache = new Map<J.EntityId, string>();
 const animationLoopCache = new Map<J.EntityId, string>();
-const zombieAvatarApplied = new Set<J.EntityId>();
-const avatarOverrideApplied = new Set<J.EntityId>();
 const attachmentCache = new Map<J.EntityId, AttachmentState>();
 const bgmStates = new Map<J.EntityId, BGMState>();
 const lastAliveState = new Map<J.EntityId, boolean | undefined>();
@@ -135,8 +131,6 @@ let clientTime = 0;
 const DEATH_ANIMATION = "locomotion_default_death";
 // Live timer shows hundredths but is throttled to a few DOM writes per second.
 const TIMER_UPDATE_INTERVAL = 1 / 5;
-
-type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
 
 export function initClientSystems() {
     if (!J.net.isClient) return;
@@ -227,8 +221,6 @@ export function initClientSystems() {
         tickBobbingAndSpinning(time);
         tickNPCAnimations();
         tickDialogue(deltaTime, time);
-        tickZombieAvatars();
-        tickAvatarOverrides();
         tickHeldItems();
         tickBGM();
         tickDeathAnimations();
@@ -769,102 +761,6 @@ function initGameStartNotifications(time: number) {
     }
 }
 
-function tickZombieAvatars() {
-    for (const [entityId, trait] of J.getAllWithTraits([ZombieTrait])) {
-        if (!trait.enabled || !trait.applyZombieAppearance) continue;
-        if (zombieAvatarApplied.has(entityId)) continue;
-
-        applyZombieAvatar(entityId, trait);
-        zombieAvatarApplied.add(entityId);
-    }
-}
-
-function applyZombieAvatar(
-    characterId: J.EntityId,
-    trait: TraitData<typeof ZombieTrait>,
-) {
-    const current = J.getCharacterAvatar(characterId);
-    if (!current) return;
-
-    const avatar = cloneAvatar(current);
-    avatar.skinColorPrimary = trait.skinColorPrimary;
-    avatar.skinColorSecondary = trait.skinColorSecondary;
-
-    if (avatar.face) {
-        avatar.face.mouthId = trait.mouthId;
-    }
-
-    if (avatar.anim) {
-        avatar.anim.idle =
-            toAvatarAnimationId(
-                trait.idleAnimation ||
-                    J.assets.animations.locomotion_zombie_idle?.id ||
-                    avatar.anim.idle,
-            );
-        avatar.anim.run =
-            toAvatarAnimationId(
-                trait.runAnimation ||
-                    J.assets.animations.locomotion_zombie_run?.id ||
-                    avatar.anim.run,
-            );
-    }
-
-    if (avatar.components) {
-        avatar.components.chest = [{ id: "basicZombie_chest_basicZombie" }];
-        avatar.components.waist = [{ id: "basicZombie_waist_basicZombie" }];
-        avatar.components.armLeft = [{ id: "basicZombie_armLeft_basicZombie" }];
-        avatar.components.armRight = [{ id: "basicZombie_armRight_basicZombie" }];
-        avatar.components.handLeft = [{ id: "basicZombie_handLeft_basicZombie" }];
-        avatar.components.handRight = [{ id: "basicZombie_handRight_basicZombie" }];
-        avatar.components.footLeft = [{ id: "basicZombie_footLeft_basicZombie" }];
-        avatar.components.footRight = [{ id: "basicZombie_footRight_basicZombie" }];
-    }
-
-    J.setCharacterAvatarByConfig(characterId, avatar);
-}
-
-function tickAvatarOverrides() {
-    for (const [entityId, trait] of J.getAllWithTraits([AvatarOverrideTrait])) {
-        if (!trait.enabled || trait.applyTo !== "self") continue;
-        if (avatarOverrideApplied.has(entityId)) continue;
-
-        applyAvatarOverride(entityId, trait);
-        avatarOverrideApplied.add(entityId);
-    }
-}
-
-function applyAvatarOverride(
-    characterId: J.EntityId,
-    trait: TraitData<typeof AvatarOverrideTrait>,
-) {
-    const current = J.getCharacterAvatar(characterId);
-    if (!current) return;
-
-    const avatar = cloneAvatar(current);
-    if (trait.skinColorPrimary) avatar.skinColorPrimary = trait.skinColorPrimary;
-    if (trait.skinColorSecondary) avatar.skinColorSecondary = trait.skinColorSecondary;
-    if (avatar.face && trait.mouthId) avatar.face.mouthId = trait.mouthId;
-    if (avatar.anim && trait.idleAnimation) {
-        avatar.anim.idle = toAvatarAnimationId(trait.idleAnimation);
-    }
-    if (avatar.anim && trait.runAnimation) {
-        avatar.anim.run = toAvatarAnimationId(trait.runAnimation);
-    }
-
-    if (avatar.components) {
-        if (trait.chestComponent) avatar.components.chest = [{ id: trait.chestComponent }];
-        if (trait.waistComponent) avatar.components.waist = [{ id: trait.waistComponent }];
-        if (trait.armLeftComponent) avatar.components.armLeft = [{ id: trait.armLeftComponent }];
-        if (trait.armRightComponent) avatar.components.armRight = [{ id: trait.armRightComponent }];
-        if (trait.handLeftComponent) avatar.components.handLeft = [{ id: trait.handLeftComponent }];
-        if (trait.handRightComponent) avatar.components.handRight = [{ id: trait.handRightComponent }];
-        if (trait.footLeftComponent) avatar.components.footLeft = [{ id: trait.footLeftComponent }];
-        if (trait.footRightComponent) avatar.components.footRight = [{ id: trait.footRightComponent }];
-    }
-
-    J.setCharacterAvatarByConfig(characterId, avatar);
-}
-
 function tickHeldItems() {
     const active = new Set<J.EntityId>();
 
@@ -986,12 +882,3 @@ function toAnimationMode(mode: string): J.AnimationPlaybackMode {
     return "once";
 }
 
-function cloneAvatar(config: J.CharacterAvatarConfig): J.CharacterAvatarConfig {
-    return JSON.parse(JSON.stringify(config)) as J.CharacterAvatarConfig;
-}
-
-function toAvatarAnimationId(
-    value: string | null | undefined,
-): NonNullable<J.CharacterAvatarConfig["anim"]>["idle"] {
-    return value as NonNullable<J.CharacterAvatarConfig["anim"]>["idle"];
-}

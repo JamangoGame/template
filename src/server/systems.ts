@@ -71,6 +71,8 @@ type ProjectileState = {
     removeAt: number;
 };
 
+type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
+
 const leaderboardHandles = new Map<string, J.LeaderboardId>();
 const movingPlatforms = new Map<J.EntityId, MovingPlatformState>();
 const disappearingPlatforms = new Map<J.EntityId, DisappearingState>();
@@ -82,6 +84,8 @@ const nextZombiePathAt = new Map<J.EntityId, number>();
 const nextLookAtAt = new Map<J.EntityId, number>();
 const deathGraceUntil = new Map<J.EntityId, number>();
 const lastZombieAttackAt = new Map<string, number>();
+const zombieAvatarApplied = new Set<J.EntityId>();
+const avatarOverrideApplied = new Set<J.EntityId>();
 const MIN_DEATH_RESPAWN_SECONDS = 1.1;
 const DEATH_RESPAWN_GRACE_SECONDS = 0.75;
 let serverTime = 0;
@@ -260,6 +264,7 @@ export function initServerSystems() {
         tickProjectiles(time);
         tickZombiePathing(time);
         tickNPCLookAt(time);
+        tickAvatarAppearance();
     });
 }
 
@@ -848,7 +853,7 @@ function tickDisappearingPlatforms(time: number) {
         }
 
         if (state.mode === "hidden" && time >= state.at) {
-            J.setEntityPosition(entityId, state.position);
+            J.setEntityPosition(entityId, state.position, false);
             J.setEntityQuaternion(entityId, state.quaternion);
             setEntityHidden(entityId, false);
             disappearingPlatforms.delete(entityId);
@@ -872,7 +877,7 @@ function tickProjectileSpawners(time: number) {
 
         const direction = normalizeVec3(trait.direction);
         const projectile = J.spawnProp(trait.projectile);
-        J.setEntityPosition(projectile, addVec3(position, scaleVec3(direction, 1.2)));
+        J.setEntityPosition(projectile, addVec3(position, scaleVec3(direction, 1.2)), false);
         J.setEntityQuaternion(projectile, yawQuatFromDirection(direction));
         J.setEntityScale(projectile, trait.scale);
         J.updatePropPhysicsProperties(projectile, {
@@ -992,6 +997,30 @@ function tickNPCLookAt(time: number) {
     }
 }
 
+function tickAvatarAppearance() {
+    for (const [entityId, trait] of J.getAllWithTraits([ZombieTrait])) {
+        if (!trait.enabled || !trait.applyZombieAppearance) continue;
+        if (zombieAvatarApplied.has(entityId)) continue;
+
+        const current = J.getCharacterAvatar(entityId);
+        if (!current) continue;
+
+        J.setCharacterAvatarByConfig(entityId, buildZombieAvatar(current, trait));
+        zombieAvatarApplied.add(entityId);
+    }
+
+    for (const [entityId, trait] of J.getAllWithTraits([AvatarOverrideTrait])) {
+        if (!trait.enabled || trait.applyTo !== "self") continue;
+        if (avatarOverrideApplied.has(entityId)) continue;
+
+        const current = J.getCharacterAvatar(entityId);
+        if (!current) continue;
+
+        J.setCharacterAvatarByConfig(entityId, buildOverrideAvatar(current, trait));
+        avatarOverrideApplied.add(entityId);
+    }
+}
+
 function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityId) {
     const trait = J.getTrait(sourceId, AvatarOverrideTrait);
     if (!trait?.enabled || trait.applyTo !== "collidingPlayer") return;
@@ -999,7 +1028,14 @@ function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityI
     const current = J.getCharacterAvatar(playerId);
     if (!current) return;
 
-    const avatar = JSON.parse(JSON.stringify(current)) as J.CharacterAvatarConfig;
+    J.setCharacterAvatarByConfig(playerId, buildOverrideAvatar(current, trait));
+}
+
+function buildOverrideAvatar(
+    base: J.CharacterAvatarConfig,
+    trait: TraitData<typeof AvatarOverrideTrait>,
+): J.CharacterAvatarConfig {
+    const avatar = cloneAvatar(base);
     if (trait.skinColorPrimary) avatar.skinColorPrimary = trait.skinColorPrimary;
     if (trait.skinColorSecondary) avatar.skinColorSecondary = trait.skinColorSecondary;
     if (avatar.face && trait.mouthId) avatar.face.mouthId = trait.mouthId;
@@ -1010,7 +1046,62 @@ function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityI
         avatar.anim.run = toAvatarAnimationId(trait.runAnimation);
     }
 
-    J.setCharacterAvatarByConfig(playerId, avatar);
+    if (avatar.components) {
+        if (trait.headComponent) avatar.components.head = [{ id: trait.headComponent }];
+        if (trait.chestComponent) avatar.components.chest = [{ id: trait.chestComponent }];
+        if (trait.waistComponent) avatar.components.waist = [{ id: trait.waistComponent }];
+        if (trait.armLeftComponent) avatar.components.armLeft = [{ id: trait.armLeftComponent }];
+        if (trait.armRightComponent) avatar.components.armRight = [{ id: trait.armRightComponent }];
+        if (trait.handLeftComponent) avatar.components.handLeft = [{ id: trait.handLeftComponent }];
+        if (trait.handRightComponent) avatar.components.handRight = [{ id: trait.handRightComponent }];
+        if (trait.legLeftComponent) avatar.components.legLeft = [{ id: trait.legLeftComponent }];
+        if (trait.legRightComponent) avatar.components.legRight = [{ id: trait.legRightComponent }];
+        if (trait.footLeftComponent) avatar.components.footLeft = [{ id: trait.footLeftComponent }];
+        if (trait.footRightComponent) avatar.components.footRight = [{ id: trait.footRightComponent }];
+    }
+
+    return avatar;
+}
+
+function buildZombieAvatar(
+    base: J.CharacterAvatarConfig,
+    trait: TraitData<typeof ZombieTrait>,
+): J.CharacterAvatarConfig {
+    const avatar = cloneAvatar(base);
+    avatar.skinColorPrimary = trait.skinColorPrimary;
+    avatar.skinColorSecondary = trait.skinColorSecondary;
+
+    if (avatar.face) avatar.face.mouthId = trait.mouthId;
+
+    if (avatar.anim) {
+        avatar.anim.idle = toAvatarAnimationId(
+            trait.idleAnimation ||
+                J.assets.animations.locomotion_zombie_idle?.id ||
+                avatar.anim.idle,
+        );
+        avatar.anim.run = toAvatarAnimationId(
+            trait.runAnimation ||
+                J.assets.animations.locomotion_zombie_run?.id ||
+                avatar.anim.run,
+        );
+    }
+
+    if (avatar.components) {
+        avatar.components.chest = [{ id: "basicZombie_chest_basicZombie" }];
+        avatar.components.waist = [{ id: "basicZombie_waist_basicZombie" }];
+        avatar.components.armLeft = [{ id: "basicZombie_armLeft_basicZombie" }];
+        avatar.components.armRight = [{ id: "basicZombie_armRight_basicZombie" }];
+        avatar.components.handLeft = [{ id: "basicZombie_handLeft_basicZombie" }];
+        avatar.components.handRight = [{ id: "basicZombie_handRight_basicZombie" }];
+        avatar.components.footLeft = [{ id: "basicZombie_footLeft_basicZombie" }];
+        avatar.components.footRight = [{ id: "basicZombie_footRight_basicZombie" }];
+    }
+
+    return avatar;
+}
+
+function cloneAvatar(config: J.CharacterAvatarConfig): J.CharacterAvatarConfig {
+    return JSON.parse(JSON.stringify(config)) as J.CharacterAvatarConfig;
 }
 
 function handleNotificationCollision(sourceId: J.EntityId, playerId: J.EntityId) {
