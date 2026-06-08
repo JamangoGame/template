@@ -167,6 +167,7 @@ function injectStyles() {
 .jt-pos-top-right { top: 18px; right: 18px; }
 .jt-pos-bottom-left { bottom: 18px; left: 18px; }
 .jt-pos-bottom-right { bottom: 18px; right: 18px; }
+.jt-pos-left-middle { top: 50%; left: 18px; transform: translateY(-50%); }
 .jt-label {
     color: rgba(255, 255, 255, 0.72);
     font-size: 12px;

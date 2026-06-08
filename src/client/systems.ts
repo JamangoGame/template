@@ -394,7 +394,7 @@ function ensureLeaderboardState(
     const existing = leaderboards.get(entityId);
     if (existing) return existing;
 
-    const panel = createHUDPanel("jt-panel jt-pos-top-left");
+    const panel = createHUDPanel("jt-panel jt-pos-left-middle");
     if (!panel) return undefined;
 
     const titleElement = createText(panel, "jt-leaderboard-title", title);
