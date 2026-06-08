@@ -360,27 +360,27 @@ function handleCheckpoint(entityId: J.EntityId, playerId: J.EntityId, time: numb
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
+// Kills a player with the death animation + delayed respawn.  
+function killPlayer(playerId: J.EntityId, time: number, respawnDelaySeconds = 0) {
+    if (pendingRespawns.has(playerId)) return false;
+    if (J.getCharacterAlive(playerId) === false) return false;
+    if (time < (deathGraceUntil.get(playerId) ?? 0)) return false;
+
+    const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, respawnDelaySeconds);
+    pendingRespawns.set(playerId, { at: respawnAt });
+    J.setCharacterAlive(playerId, false);
+    return true;
+}
+
 function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: number) {
     const trait = J.getTrait(entityId, DeathOnCollideTrait);
-    const gateActive = isGateActive(entityId);
-    const pendingRespawn = pendingRespawns.has(playerId);
-    const alive = J.getCharacterAlive(playerId);
-    const immuneUntil = deathGraceUntil.get(playerId) ?? 0;
-    const inRespawnGrace = time < immuneUntil;
-
-    if (!trait?.enabled || !gateActive) return;
-    if (pendingRespawn) return;
-    if (alive === false) return;
-    if (inRespawnGrace) return;
-
-    const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, trait.respawnDelaySeconds);
-    pendingRespawns.set(playerId, { at: respawnAt });
+    if (!trait?.enabled || !isGateActive(entityId)) return;
+    if (!killPlayer(playerId, time, trait.respawnDelaySeconds)) return;
 
     if (trait.sound) J.net.send(PlayLocalSoundCommand, { sound: trait.sound }, playerId);
     if (trait.resetTimer) resetTimer(playerId);
     if (trait.resetCollectables) resetCollectables(playerId);
 
-    J.setCharacterAlive(playerId, false);
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
@@ -961,7 +961,7 @@ function handleZombieTouch(entityId: J.EntityId, playerId: J.EntityId, time: num
     if (time - lastAttack < trait.damageCooldownSeconds) return;
 
     lastZombieAttackAt.set(key, time);
-    pendingRespawns.set(playerId, { at: time });
+    killPlayer(playerId, time);
 }
 
 function tickNPCLookAt(time: number) {
