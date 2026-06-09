@@ -1047,7 +1047,6 @@ export const PlayAnimationOnSignalTrait = J.defineTrait(
         }),
         speed: S.number({ label: "Speed", defaultValue: 1, min: 0 }),
         fadeIn: S.number({ label: "Fade in", defaultValue: 0.05, min: 0 }),
-        lastTriggerAt: runtimeNumber("Last trigger"),
     }),
     {
         name: "Play Animation On Signal",
