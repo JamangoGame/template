@@ -1,107 +1,87 @@
-# Jamango Built-In Template Traits
+# Jamango Template
 
-This repo is the Jamango-authored built-in traits package for template worlds. It is designed to be synced directly into a world script folder with Jamango's local-folder sync.
+Source for a Jamango world: gameplay traits and the systems that implement them. Import the API with
+`import * as J from "jamango"`. See `CLAUDE.md` and `node_modules/jamango/README.md` for rules and
+patterns.
 
-Jamango expects source files under `src/`, so the important files are:
+## Project structure
 
-- `src/client.ts`
-- `src/server.ts`
-- `src/config.ts`
-- `src/traits/`
-- `src/client/`
-- `src/server/`
-- `src/shared/`
+* `src/client.ts`, `src/server.ts`: entry points; behavior lives in the systems modules.
+* `src/config.ts`: default player movement settings.
+* `src/traits/index.ts`: trait definitions (schema and editor metadata) and `DEFAULT_TIME_LEADERBOARD`.
+* `src/shared/commands.ts`: network commands.
+* `src/shared/utils.ts`: vector, quaternion, and format helpers, plus `setEntityHidden`.
+* `src/shared/vehicle.ts`: vehicle trait, commands, and raycast vehicle physics.
+* `src/shared/debug.ts`: debug draw stubs (no ops).
+* `src/client/systems.ts`: HUD, dialogue, nameplates, motion visuals, NPC animation, held items, music, death animation, visibility.
+* `src/client/hud-kit.ts`: HUD helpers (panels built once, `textContent` caches, toast, world interact prompt).
+* `src/client/vehicle-ui.ts`: vehicle enter and exit hints.
+* `src/server/systems.ts`: spawning, checkpoints, respawn, timers, collectables and gates, signals and chains, platforms, impulses, gravity areas, projectiles, zombies, NPC look at, avatars, dialogue and notifications.
 
-The implementation follows the current avatar and animation APIs and the HUD performance pattern from the Jamango engine docs:
+## Traits
 
-- UI nodes and styles are created once.
-- HUD text updates only when values change.
-- Leaderboards refresh on an interval, not every frame.
-- Browser key listeners and timers are avoided in gameplay code.
-- Animation traits use `J.characterPlayAnimation`.
-- Avatar traits use `J.getCharacterAvatar` and `J.setCharacterAvatarByConfig`.
-- Vehicle support is preserved and initialized by default.
+Names are the editor labels; `id` is the string passed to `J.defineTrait`.
 
-## Entry Points
+### Players and spawning
+* **Player** (`player`): Player marker, applied automatically; holds score.
+* **Player Permissions** (`playerPermissions`): Default permissions (interact, fly, force respawn, individual blocks).
+* **Spawn** (`spawn`): Spawn point; highest priority enabled wins.
+* **Checkpoint** (`checkpoint`): Updates a player's respawn point on touch.
 
-`src/client.ts` initializes:
+### Hazards
+* **Death On Collide** (`deathOnCollide`): Respawns players who touch it. Optional delay, reset, sound, signal.
+* **Projectile Spawner** (`projectileSpawner`): Fires a prop projectile on a cadence. Optional kill on hit.
 
-- HUD and client systems.
-- Dialogue, notifications, counters, timers, leaderboards.
-- NPC nameplates and animation loops.
-- Zombie avatar/locomotion visuals.
-- Avatar overrides.
-- Held GLB/prop item visuals.
-- Vehicle UI and vehicle client runtime.
+### Signals and logic
+* **Enable By Signal** (`enableBySignal`): Gates and hides an entity until a signal toggles, enables, or disables it.
+* **Send Signal On Collision** (`signalSendOnCollision`): Emits a signal on collision start or end.
+* **Chain** (`chain`): A trigger (game start, interact, collision, signal) runs an action (emit signal, remove self).
+* **Play Animation On Signal** (`playAnimationOnSignal`): Plays a character animation when a signal fires.
 
-`src/server.ts` initializes:
+### Motion, platforms, and forces
+* **Bobbing** (`bobbing`): Looping motion along any axis.
+* **Spinning** (`spinning`): Steady rotation.
+* **Moving Platform** (`movingPlatform`): Kinematic platform between two points, with ping pong and wait.
+* **Disappearing Platform** (`disappearingPlatform`): Hides shortly after contact, then respawns.
+* **Velocity Impulse** (`velocityImpulse`): Sets or adds velocity on contact.
+* **Gravity Area** (`gravityArea`): Changes gravity inside the area.
 
-- Player setup and movement defaults.
-- Spawns, checkpoints, death/respawn.
-- Timers and leaderboard writes.
-- Collectables and collectable gates.
-- Signals, chains, moving platforms, disappearing platforms.
-- Velocity impulses, gravity areas, projectiles.
-- Dialogue interaction dispatch.
-- Zombie pathing and NPC look-at behavior.
-- Vehicle server runtime.
+### Timers, collectables, and leaderboards
+* **Timer Start** (`timerStart`): Starts a player timer on touch.
+* **Timer Finish** (`timerFinish`): Stops the timer and can submit it to a leaderboard.
+* **Collectable** (`collectable`): Scored collectable (value, group, remove, hide, or respawn).
+* **Collectable Gate** (`collectableArea`): Emits a signal once a player has collected enough.
+* **Counter HUD** (`counterHUD`): Cached HUD counter for collectables, score, or timer.
+* **Leaderboard** (`leaderboard`): Displays a leaderboard on the HUD, as world text, or both.
+* **Leaderboard Settings** (`leaderboardSettings`): Declares a leaderboard (id plus lowest or highest mode).
 
-## Built-In Traits
+Default time leaderboard id: `template_best_times_v1` (lowest wins).
 
-Core player/world:
+### Notifications, sound, and music
+* **Display Notification** (`displayNotification`): Toast on game start, collision, or interact.
+* **Play Sound On Collision** (`playSoundOnCollision`): Plays a sound on touch.
+* **BGM Playlist** (`bgmPlaylist`): Looping background music with shuffle, volume, fade.
 
-- `player`
-- `playerPermissions`
-- `spawn`
-- `checkpoint`
-- `deathOnCollide`
-- `enableBySignal`
-- `signalSendOnCollision`
-- `chain`
+### NPCs, avatars, and held items
+* **NPC Name** (`npcName`): Character nameplate.
+* **Dialogue NPC** (`dialogueNPC`): Interactable dialogue with optional talk animation and sound.
+* **NPC Animation Loop** (`npcAnimationLoop`): Plays an animation clip (once, loop, hold).
+* **NPC Look At Nearest Player** (`npcLookAtNearestPlayer`): Throttled look toward the nearest player in range.
+* **Zombie** (`zombie`): Chaser with pathfinding and attack range, plus optional zombie avatar.
+* **Avatar Override** (`avatarOverride`): Overrides avatar colors, face, animations, or components.
+* **Held Item** (`heldItem`): Item or prop held in a character's slot, with a hold pose.
 
-Movement and platforming:
+### Vehicles
+* **Vehicle** (`vehicle`): Drivable vehicle prop with configurable wheels. Right click to enter, crouch to exit.
 
-- `bobbing`
-- `spinning`
-- `movingPlatform`
-- `disappearingPlatform`
-- `velocityImpulse`
-- `gravityArea`
+### Runtime traits
+Managed by the systems, no editor UI: `playerCheckpoint`, `playerTimer`, `playerCollectables`,
+`visibility`, `playerVehicleMount`.
 
-Game-loop traits:
+## Reference
 
-- `timerStart`
-- `timerFinish`
-- `leaderboardSettings`
-- `leaderboard`
-- `collectable`
-- `collectableGate`
-- `counterHUD`
-- `displayNotification`
-- `playSoundOnCollision`
-- `bgmPlaylist`
-- `projectileSpawner`
-
-NPC and avatar traits:
-
-- `npcName`
-- `dialogueNPC`
-- `npcAnimationLoop`
-- `npcLookAtNearestPlayer`
-- `zombie`
-- `avatarOverride`
-- `heldItemVisual`
-- `playAnimationOnSignal`
-
-Vehicle traits:
-
-- `vehicle`
-- `playerVehicleMount`
-
-## Notes
-
-The old `items` API is not used. GLB/prop held visuals are handled through mesh attachment APIs.
-
-The old emote API is not used. NPC actions, loops, overlays, and emote-like behavior are handled through authored animation assets and `J.characterPlayAnimation`.
-
-The previous leaderboard approach has been replaced. Leaderboards are defined through `J.leaderboards.defineLeaderboard`, submitted from server systems, and displayed with cached DOM rows refreshed on a timer.
+* `node_modules/jamango/api.ts`: API reference
+* `node_modules/jamango/README.md`: patterns and UI guide
+* `node_modules/jamango/HUD-PATTERN.md`: always visible UI pattern
+* `node_modules/jamango/assets.ts`: asset IDs for this world
+* `CLAUDE.md` and `AGENTS.md`: project rules (identical content)
