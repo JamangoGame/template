@@ -271,7 +271,7 @@ function ensureCounterState(
     const existing = counters.get(entityId);
     if (existing) return existing;
 
-    const panel = createHUDPanel(`jt-panel ${positionClass(position)}`);
+    const panel = createHUDPanel(`jt-panel jt-counter ${positionClass(position)}`);
     if (!panel) return undefined;
 
     const label = createText(panel, "jt-label");
@@ -296,7 +296,7 @@ function tickCounterHUD(time: number) {
         if (!trait.enabled) continue;
 
         if (state.lastPosition !== trait.position) {
-            state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+            state.panel.className = `jt-panel jt-counter ${positionClass(trait.position)}`;
             state.lastPosition = trait.position;
         }
         setText(state.label, trait.label);

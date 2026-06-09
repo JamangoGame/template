@@ -250,6 +250,41 @@ function injectStyles() {
         line-height: 14px;
     }
 }
+.jt-counter {
+    min-width: 0;
+    width: min(220px, calc(50vw - 24px));
+    padding: 8px 10px;
+    background: rgba(14, 18, 26, 0.5);
+}
+.jt-counter .jt-label {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 5px;
+}
+.jt-counter .jt-value {
+    margin-top: 0;
+    font-size: 22px;
+    line-height: 26px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+    .jt-counter {
+        width: min(150px, calc(50vw - 16px));
+        padding: 6px 8px;
+    }
+    .jt-counter .jt-label {
+        font-size: 10px;
+        line-height: 14px;
+        margin-bottom: 4px;
+    }
+    .jt-counter .jt-value {
+        font-size: 18px;
+        line-height: 22px;
+    }
+}
 .jt-dialogue-backdrop {
     position: fixed;
     inset: 0;
