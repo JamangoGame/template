@@ -2,6 +2,31 @@
 
 Source for a Jamango world: gameplay traits and the systems that implement them.  
 
+## Getting started
+
+There are two ways to use these traits:
+
+1. **Start from a template world** — the built-in template worlds on jamango.io already ship with these traits as a base. Pick one and start building.
+2. **Bring them into your own world** — use Local Sync to connect this repo to any world, including an empty one with no traits yet. Instructions below.
+
+### Bring these traits into an existing world
+
+This uses Local Sync, the same folder-sync workflow most active creators already use. We recently upgraded the Local Sync client; it's easier to set up and pulls the latest context files automatically.
+
+![Importing the template into a world via Local Sync](.github/templateimport.gif)
+
+1. **Clone this repo** to a folder on your machine:
+   ```
+   git clone https://github.com/JamangoGame/template.git
+   ```
+2. On jamango.io, open the world you want to add the traits to (a new, empty world is fine).
+3. Press **`J`** to open the in-game script editor.
+4. Click **Connect folder**.
+5. For the initial sync direction, choose **Folder → Browser**. This pushes the template's traits *up* into your world. Then select the folder you cloned in step 1.
+
+   > ⚠️ Direction matters. **Folder → Browser** makes your local folder the source of truth and imports its traits into the world. Choosing **Browser → Folder** instead would treat the world as the source of truth and could overwrite your cloned files — only use that direction when syncing *into* a fresh, empty folder.
+6. The traits load into your world, and the sync is established. Any local changes — whether you edit files yourself or have Claude Code or another tool edit them — now update your game on Jamango automatically.
+
 ## Project structure
 
 * `src/client.ts`, `src/server.ts`: entry points; behavior lives in the systems modules.
