@@ -85,6 +85,9 @@ const nextProjectileAt = new Map<J.EntityId, number>();
 const nextZombiePathAt = new Map<J.EntityId, number>();
 const nextLookAtAt = new Map<J.EntityId, number>();
 const deathGraceUntil = new Map<J.EntityId, number>();
+// Entities currently standing on each "While colliding" pad, so a Hold gate
+// stays on until the last one leaves (pressure pad).
+const padOccupants = new Map<J.EntityId, Set<J.EntityId>>();
 const lastZombieAttackAt = new Map<string, number>();
 const zombieAvatarApplied = new Set<J.EntityId>();
 const avatarOverrideApplied = new Set<J.EntityId>();
@@ -114,6 +117,7 @@ export function initServerSystems() {
     J.onPlayerLeave((playerId) => {
         pendingRespawns.delete(playerId);
         deathGraceUntil.delete(playerId);
+        releasePadOccupant(playerId, serverTime);
     });
 
     J.onEntityCollisionStart(
@@ -650,10 +654,38 @@ function handleSignalCollision(
 ) {
     const trait = J.getTrait(sourceId, SignalSendOnCollisionTrait);
     if (!trait?.enabled || !isGateActive(sourceId)) return;
-    if (trait.sendOn !== sendOn) return;
     if (trait.target === "player" && !isPlayer(targetId)) return;
 
+    // Pressure pad: emit held=true when the first occupant arrives and
+    // held=false when the last one leaves, so a Hold gate follows occupancy.
+    if (trait.sendOn === "both") {
+        const occupants = padOccupants.get(sourceId) ?? new Set<J.EntityId>();
+        padOccupants.set(sourceId, occupants);
+        if (sendOn === "start") {
+            const wasEmpty = occupants.size === 0;
+            occupants.add(targetId);
+            if (wasEmpty) emitSignal(trait.signal, sourceId, targetId, time, true);
+        } else {
+            occupants.delete(targetId);
+            if (occupants.size === 0) emitSignal(trait.signal, sourceId, targetId, time, false);
+        }
+        return;
+    }
+
+    if (trait.sendOn !== sendOn) return;
     emitSignal(trait.signal, sourceId, targetId, time);
+}
+
+// Drops a leaving entity from any pad it occupied, releasing the pad if it was
+// the last occupant (a disconnect never fires collisionEnd).
+function releasePadOccupant(entityId: J.EntityId, time: number) {
+    for (const [padId, occupants] of padOccupants) {
+        if (!occupants.delete(entityId) || occupants.size > 0) continue;
+        const trait = J.getTrait(padId, SignalSendOnCollisionTrait);
+        if (trait?.enabled && trait.sendOn === "both") {
+            emitSignal(trait.signal, padId, entityId, time, false);
+        }
+    }
 }
 
 function defineConfiguredLeaderboards() {
@@ -717,6 +749,7 @@ function emitSignal(
     sourceId: J.EntityId,
     triggeredBy: J.EntityId | undefined,
     time: number,
+    held?: boolean,
 ) {
     if (!signal) return;
 
@@ -728,7 +761,9 @@ function emitSignal(
                 ? true
                 : gate.mode === "disable"
                   ? false
-                  : !gate.active;
+                  : gate.mode === "hold"
+                    ? held ?? gate.active
+                    : !gate.active;
 
         J.setTrait(entityId, EnableBySignalTrait, { ...gate, active });
         setEntityHidden(entityId, !active);

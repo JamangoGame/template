@@ -163,6 +163,7 @@ export const EnableBySignalTrait = J.defineTrait(
                 { label: "Toggle", value: "toggle" },
                 { label: "Enable", value: "enable" },
                 { label: "Disable", value: "disable" },
+                { label: "Hold while colliding", value: "hold" },
             ],
         }),
         active: S.boolean({
@@ -208,6 +209,7 @@ export const SignalSendOnCollisionTrait = J.defineTrait(
             options: [
                 { label: "Start", value: "start" },
                 { label: "End", value: "end" },
+                { label: "While colliding", value: "both" },
             ],
         }),
     }),
