@@ -983,22 +983,23 @@ export const HeldItemTrait = J.defineTrait(
     "heldItem",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        source: S.string({
-            label: "Source",
-            defaultValue: "item",
-            control: "select",
-            options: [
-                { label: "Item", value: "item" },
-                { label: "Prop", value: "prop" },
-            ],
-        }),
-        item: S.string({
-            label: "Item",
-            defaultValue: "item_smg",
-            control: "select",
-            options: HELD_ITEM_OPTIONS,
-        }),
-        prop: propAsset("Prop"),
+        // Discriminated union: the editor shows only the selected variant's
+        // field (item picker for "item", prop asset for "prop").
+        source: S.union("type", [
+            S.object({
+                type: S.literal("item", { label: "Item" }),
+                item: S.string({
+                    label: "Item",
+                    defaultValue: "item_smg",
+                    control: "select",
+                    options: HELD_ITEM_OPTIONS,
+                }),
+            }),
+            S.object({
+                type: S.literal("prop", { label: "Prop" }),
+                prop: propAsset("Prop"),
+            }),
+        ]),
         slot: S.string({
             label: "Slot",
             defaultValue: "handRight",

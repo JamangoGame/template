@@ -823,12 +823,14 @@ function tickHeldItems() {
     for (const [entityId, trait] of J.getAllWithTraits([HeldItemTrait])) {
         if (!trait.enabled) continue;
 
-        const itemId = trait.source === "prop" ? trait.prop : trait.item;
+        const source = trait.source;
+        const isProp = source.type === "prop";
+        const itemId = source.type === "prop" ? source.prop : source.item;
         if (!nonEmpty(itemId)) continue;
 
         const wantFirstPerson = trait.firstPerson && entityId === localPlayer;
         const meshKey = [
-            trait.source,
+            source.type,
             itemId,
             trait.slot,
             trait.position.join(","),
@@ -852,10 +854,9 @@ function tickHeldItems() {
 
             const slot = trait.slot as J.CharacterSlotId;
             const rotation = eulerDegreesToQuat(trait.rotation);
-            const tpHandle =
-                trait.source === "prop"
-                    ? J.addCharacterMeshAttachmentProp(entityId, itemId, slot, trait.position, rotation, trait.scale)
-                    : J.addCharacterMeshAttachmentGlb(entityId, { id: itemId }, slot, trait.position, rotation, trait.scale);
+            const tpHandle = isProp
+                ? J.addCharacterMeshAttachmentProp(entityId, itemId, slot, trait.position, rotation, trait.scale)
+                : J.addCharacterMeshAttachmentGlb(entityId, { id: itemId }, slot, trait.position, rotation, trait.scale);
 
             // -1 = attach failed (asset not loaded yet); don't cache, retry next tick.
             if (tpHandle < 0) continue;
@@ -863,10 +864,9 @@ function tickHeldItems() {
             let fpHandle = -1;
             if (wantFirstPerson) {
                 const fpRotation = eulerDegreesToQuat(trait.fpRotation);
-                fpHandle =
-                    trait.source === "prop"
-                        ? J.addFirstPersonMeshAttachmentProp(entityId, itemId, trait.fpPosition, fpRotation, trait.fpScale)
-                        : J.addFirstPersonMeshAttachmentGlb(entityId, { id: itemId }, trait.fpPosition, fpRotation, trait.fpScale);
+                fpHandle = isProp
+                    ? J.addFirstPersonMeshAttachmentProp(entityId, itemId, trait.fpPosition, fpRotation, trait.fpScale)
+                    : J.addFirstPersonMeshAttachmentGlb(entityId, { id: itemId }, trait.fpPosition, fpRotation, trait.fpScale);
             }
 
             attachmentCache.set(entityId, {

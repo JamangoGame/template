@@ -15,9 +15,9 @@ if (J.net.isHost) {
     // Example holding item.
     J.setTrait(playerId, HeldItemTrait, {
       enabled: true,
-      source: "item", // "item" (GLB) or "prop"
-      item: "item_smg", // any value from the dropdown
-      prop: undefined, // only used when source: "prop"
+      // source is a discriminated union: { type: "item", item } for a built-in
+      // GLB, or { type: "prop", prop } for a prop asset.
+      source: { type: "item", item: "item_smg" }, // item: any value from the dropdown
       slot: "handRight",
       holdPose: "items_fightTwoHanded_idle_over",
       firstPerson: true,
