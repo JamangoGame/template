@@ -115,10 +115,6 @@ export function nonEmpty(value: string | undefined | null): value is string {
     return typeof value === "string" && value.length > 0;
 }
 
-export function isPlayer(entityId: J.EntityId) {
-    return J.getAllPlayers().includes(entityId);
-}
-
 export function stableString(value: string | undefined) {
     return value ?? "";
 }
