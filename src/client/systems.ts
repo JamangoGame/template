@@ -1,6 +1,5 @@
 import * as J from "jamango";
 import {
-    AvatarOverrideTrait,
     BGMPlaylistTrait,
     BobbingTrait,
     ChainTrait,
@@ -8,7 +7,7 @@ import {
     DialogueNPCTrait,
     DisplayNotificationTrait,
     EnableBySignalTrait,
-    HeldItemVisualTrait,
+    HeldItemTrait,
     LeaderboardTrait,
     NPCAnimationLoopTrait,
     NPCNameTrait,
@@ -18,7 +17,7 @@ import {
     PlayerCollectablesTrait,
     PlayerTimerTrait,
     SpinningTrait,
-    ZombieTrait,
+    VisibilityTrait,
 } from "../traits";
 import {
     ApplyVelocityImpulseCommand,
@@ -35,9 +34,8 @@ import {
     eulerDegreesToQuat,
     formatScore,
     nonEmpty,
-    emitBuiltInSignal,
+    quatForward,
     secondsToClock,
-    stableString,
     yawQuatFromDirection,
 } from "../shared/utils";
 import {
@@ -105,9 +103,10 @@ type BGMState = {
 };
 
 type AttachmentState = {
-    key: string;
-    handle: number;
-    animation?: string;
+    meshKey: string;
+    tpHandle: number;
+    fpHandle: number;
+    animation: string;
 };
 
 const counters = new Map<J.EntityId, CounterState>();
@@ -116,21 +115,26 @@ const worldLeaderboards = new Map<J.EntityId, Text3DState>();
 const leaderboardHandles = new Map<string, J.LeaderboardId>();
 const nameplateCache = new Map<J.EntityId, string>();
 const animationLoopCache = new Map<J.EntityId, string>();
-const zombieAvatarApplied = new Set<J.EntityId>();
-const avatarOverrideApplied = new Set<J.EntityId>();
 const attachmentCache = new Map<J.EntityId, AttachmentState>();
 const bgmStates = new Map<J.EntityId, BGMState>();
 const lastAliveState = new Map<J.EntityId, boolean | undefined>();
 const deathAnimationPlaying = new Set<J.EntityId>();
+const visibilityCache = new Map<J.EntityId, boolean>();
 
 let timerPanel: CounterState | undefined;
+let timerNextUpdateAt = 0;
 let dialogueDOM: DialogueDOM | undefined;
 let dialogue: DialogueState | undefined;
+let dialogueReopenNpc: J.EntityId | undefined;
+let dialogueReopenBlockedUntil = 0;
 let clientTime = 0;
 
 const DEATH_ANIMATION = "locomotion_default_death";
-
-type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
+// Live timer shows hundredths but is throttled to a few DOM writes per second.
+const TIMER_UPDATE_INTERVAL = 1 / 5;
+// After closing a dialogue, ignore reopen requests for the same NPC briefly, so
+// the same tap that closes it on mobile (close = interact) doesn't reopen it.
+const DIALOGUE_REOPEN_COOLDOWN = 0.5;
 
 export function initClientSystems() {
     if (!J.net.isClient) return;
@@ -165,7 +169,10 @@ export function initClientSystems() {
         if (data.playerId !== localPlayer) return;
 
         J.setEntityPosition(localPlayer, data.position, false);
-        if (data.quaternion) J.setEntityQuaternion(localPlayer, data.quaternion);
+        if (data.quaternion) {
+            const lookTarget = addVec3(data.position, quatForward(data.quaternion));
+            J.entityLookAt(localPlayer, lookTarget);
+        }
     });
 
     J.net.listen(ApplyVelocityImpulseCommand, (data) => {
@@ -173,23 +180,21 @@ export function initClientSystems() {
     });
 
     J.net.listen(BuiltInSignalCommand, (data) => {
-        onClientSignal(data.signal, data.sourceId, data.triggeredBy, data.time);
+        onClientSignal(data.signal);
     });
 
     J.net.listen(OpenDialogueCommand, (data) => {
         openDialogue(data, clientTime);
     });
 
-    J.onControlPress("Enter", () => {
-        advanceDialogue();
-    });
-
-    J.onControlPress("Space", () => {
-        advanceDialogue();
-    });
-
-    J.onControlPress("Escape", () => {
-        closeDialogue();
+    // The primary action (left click on desktop, the on-screen action button on
+    // mobile) both opens dialogue when aiming at an NPC and advances an open one.
+    // Enter/Space/Escape are reserved by the engine (chat, jump, pointer-unlock)
+    // and never reach onControlPress, so they can't be used here.
+    J.onCharacterUse({ character: [PlayerTrait] }, (playerId, primary) => {
+        if (!primary || playerId !== J.getLocalPlayer()) return;
+        if (dialogue) advanceDialogue();
+        else openLookedAtDialogue();
     });
 
     J.onPlayerLeave((playerId) => {
@@ -218,11 +223,10 @@ export function initClientSystems() {
         tickBobbingAndSpinning(time);
         tickNPCAnimations();
         tickDialogue(deltaTime, time);
-        tickZombieAvatars();
-        tickAvatarOverrides();
         tickHeldItems();
         tickBGM();
         tickDeathAnimations();
+        tickVisibility();
     });
 }
 
@@ -267,7 +271,7 @@ function ensureCounterState(
     const existing = counters.get(entityId);
     if (existing) return existing;
 
-    const panel = createHUDPanel(`jt-panel ${positionClass(position)}`);
+    const panel = createHUDPanel(`jt-panel jt-counter ${positionClass(position)}`);
     if (!panel) return undefined;
 
     const label = createText(panel, "jt-label");
@@ -292,7 +296,7 @@ function tickCounterHUD(time: number) {
         if (!trait.enabled) continue;
 
         if (state.lastPosition !== trait.position) {
-            state.panel.className = `jt-panel ${positionClass(trait.position)}`;
+            state.panel.className = `jt-panel jt-counter ${positionClass(trait.position)}`;
             state.lastPosition = trait.position;
         }
         setText(state.label, trait.label);
@@ -336,6 +340,10 @@ function tickTimerHUD(time: number) {
     }
 
     setDisplay(timerPanel.panel, true);
+
+    // Throttle DOM writes while running; when stopped, always show the final value.
+    if (timer.running && time < timerNextUpdateAt) return;
+    timerNextUpdateAt = time + TIMER_UPDATE_INTERVAL;
 
     const elapsed = timer.running
         ? Math.max(0, time - timer.startTime)
@@ -388,7 +396,7 @@ function ensureLeaderboardState(
     const existing = leaderboards.get(entityId);
     if (existing) return existing;
 
-    const panel = createHUDPanel("jt-panel jt-pos-top-left");
+    const panel = createHUDPanel("jt-panel jt-leaderboard jt-pos-left-middle");
     if (!panel) return undefined;
 
     const titleElement = createText(panel, "jt-leaderboard-title", title);
@@ -398,9 +406,9 @@ function ensureLeaderboardState(
     for (let i = 0; i < rowCount; i += 1) {
         const row = document.createElement("div");
         row.className = "jt-leaderboard-row";
-        const place = createText(row, "", `${i + 1}.`);
-        const name = createText(row, "", "-");
-        const score = createText(row, "", "-");
+        const place = createText(row, "jt-lb-place", `${i + 1}.`);
+        const name = createText(row, "jt-lb-name", "-");
+        const score = createText(row, "jt-lb-score", "-");
         panel.appendChild(row);
         rows.push({ place, name, score });
     }
@@ -543,6 +551,14 @@ function openDialogue(data: {
 }, time: number) {
     if (data.lines.length === 0) return;
 
+    // Already mid-conversation with this NPC: don't restart from the first line
+    // when interact re-fires (e.g. still looking at them).
+    if (dialogue && dialogue.npcId === data.npcId) return;
+
+    // Just closed this NPC's dialogue: ignore an immediate reopen (the closing
+    // tap on mobile doubles as an interact).
+    if (data.npcId === dialogueReopenNpc && time < dialogueReopenBlockedUntil) return;
+
     if (data.sound) J.playSound(data.sound);
 
     dialogue = {
@@ -577,9 +593,12 @@ function ensureDialogueDOM() {
     backdrop.className = "jt-dialogue-backdrop";
     const panel = document.createElement("div");
     panel.className = "jt-dialogue-panel";
+    // Tapping the panel advances. Reliable cross-platform path on mobile,
+    // where the primary action button doesn't fire onCharacterUse without an item.
+    panel.addEventListener("click", () => advanceDialogue());
     const title = createText(panel, "jt-dialogue-title");
     const line = createText(panel, "jt-dialogue-line");
-    const hint = createText(panel, "jt-dialogue-hint", "Enter or Space to continue. Escape to close.");
+    const hint = createText(panel, "jt-dialogue-hint", "Tap or click to continue.");
 
     backdrop.appendChild(panel);
     root.appendChild(backdrop);
@@ -688,6 +707,17 @@ function isClientGateActive(entityId: J.EntityId) {
     return !gate || gate.active;
 }
 
+// Apply the server-synced VisibilityTrait flag to client-only visibility.
+function tickVisibility() {
+    for (const [entityId, trait] of J.getAllWithTraits([VisibilityTrait])) {
+        const last = visibilityCache.get(entityId);
+        if (last === trait.visible) continue;
+
+        visibilityCache.set(entityId, trait.visible);
+        J.setEntityVisible(entityId, trait.visible);
+    }
+}
+
 function advanceDialogue() {
     if (!dialogue) return;
 
@@ -713,8 +743,47 @@ function closeDialogue() {
     if (dialogue?.animation && dialogue.animationMode === "loop") {
         J.characterStopAnimation(dialogue.npcId, dialogue.animation, { fadeOut: 0.1 });
     }
+    if (dialogue) {
+        dialogueReopenNpc = dialogue.npcId;
+        dialogueReopenBlockedUntil = clientTime + DIALOGUE_REOPEN_COOLDOWN;
+    }
     dialogue = undefined;
     renderDialogue();
+}
+
+// Opens dialogue with the NPC the player is aiming at, reading the synced
+// DialogueNPCTrait directly. Lets the primary action open dialogue on mobile
+// (and desktop click), since the engine interact (F) is keyboard-only.
+function openLookedAtDialogue() {
+    const localPlayer = J.getLocalPlayer();
+    if (localPlayer === undefined || localPlayer === null) return;
+
+    const targetId = J.getCharacterViewRay(localPlayer)?.hitEntityId;
+    if (targetId === undefined || targetId === null) return;
+
+    const trait = J.getTrait(targetId, DialogueNPCTrait);
+    if (!trait?.enabled || !isClientGateActive(targetId)) return;
+    if (trait.lines.length === 0) return;
+
+    const npcPosition = J.getEntityPosition(targetId);
+    const playerPosition = J.getEntityPosition(localPlayer);
+    if (!npcPosition || !playerPosition) return;
+    if (distanceSquared(playerPosition, npcPosition) > trait.range * trait.range) return;
+
+    openDialogue(
+        {
+            npcId: targetId,
+            title: trait.title,
+            lines: trait.lines,
+            animation: trait.animation,
+            animationMode:
+                trait.animationMode === "loop" || trait.animationMode === "hold"
+                    ? trait.animationMode
+                    : "once",
+            sound: trait.sound,
+        },
+        clientTime,
+    );
 }
 
 function maybePlayCollisionSound(sourceId: J.EntityId, targetId: J.EntityId) {
@@ -744,170 +813,95 @@ function initGameStartNotifications(time: number) {
     }
 }
 
-function tickZombieAvatars() {
-    for (const [entityId, trait] of J.getAllWithTraits([ZombieTrait])) {
-        if (!trait.enabled || !trait.applyZombieAppearance) continue;
-        if (zombieAvatarApplied.has(entityId)) continue;
-
-        applyZombieAvatar(entityId, trait);
-        zombieAvatarApplied.add(entityId);
-    }
-}
-
-function applyZombieAvatar(
-    characterId: J.EntityId,
-    trait: TraitData<typeof ZombieTrait>,
-) {
-    const current = J.getCharacterAvatar(characterId);
-    if (!current) return;
-
-    const avatar = cloneAvatar(current);
-    avatar.skinColorPrimary = trait.skinColorPrimary;
-    avatar.skinColorSecondary = trait.skinColorSecondary;
-
-    if (avatar.face) {
-        avatar.face.mouthId = trait.mouthId;
-    }
-
-    if (avatar.anim) {
-        avatar.anim.idle =
-            toAvatarAnimationId(
-                trait.idleAnimation ||
-                    J.assets.animations.locomotion_zombie_idle?.id ||
-                    avatar.anim.idle,
-            );
-        avatar.anim.run =
-            toAvatarAnimationId(
-                trait.runAnimation ||
-                    J.assets.animations.locomotion_zombie_run?.id ||
-                    avatar.anim.run,
-            );
-    }
-
-    if (avatar.components) {
-        avatar.components.chest = [{ id: "basicZombie_chest_basicZombie" }];
-        avatar.components.waist = [{ id: "basicZombie_waist_basicZombie" }];
-        avatar.components.armLeft = [{ id: "basicZombie_armLeft_basicZombie" }];
-        avatar.components.armRight = [{ id: "basicZombie_armRight_basicZombie" }];
-        avatar.components.handLeft = [{ id: "basicZombie_handLeft_basicZombie" }];
-        avatar.components.handRight = [{ id: "basicZombie_handRight_basicZombie" }];
-        avatar.components.footLeft = [{ id: "basicZombie_footLeft_basicZombie" }];
-        avatar.components.footRight = [{ id: "basicZombie_footRight_basicZombie" }];
-    }
-
-    J.setCharacterAvatarByConfig(characterId, avatar);
-}
-
-function tickAvatarOverrides() {
-    for (const [entityId, trait] of J.getAllWithTraits([AvatarOverrideTrait])) {
-        if (!trait.enabled || trait.applyTo !== "self") continue;
-        if (avatarOverrideApplied.has(entityId)) continue;
-
-        applyAvatarOverride(entityId, trait);
-        avatarOverrideApplied.add(entityId);
-    }
-}
-
-function applyAvatarOverride(
-    characterId: J.EntityId,
-    trait: TraitData<typeof AvatarOverrideTrait>,
-) {
-    const current = J.getCharacterAvatar(characterId);
-    if (!current) return;
-
-    const avatar = cloneAvatar(current);
-    if (trait.skinColorPrimary) avatar.skinColorPrimary = trait.skinColorPrimary;
-    if (trait.skinColorSecondary) avatar.skinColorSecondary = trait.skinColorSecondary;
-    if (avatar.face && trait.mouthId) avatar.face.mouthId = trait.mouthId;
-    if (avatar.anim && trait.idleAnimation) {
-        avatar.anim.idle = toAvatarAnimationId(trait.idleAnimation);
-    }
-    if (avatar.anim && trait.runAnimation) {
-        avatar.anim.run = toAvatarAnimationId(trait.runAnimation);
-    }
-
-    if (avatar.components) {
-        if (trait.chestComponent) avatar.components.chest = [{ id: trait.chestComponent }];
-        if (trait.waistComponent) avatar.components.waist = [{ id: trait.waistComponent }];
-        if (trait.armLeftComponent) avatar.components.armLeft = [{ id: trait.armLeftComponent }];
-        if (trait.armRightComponent) avatar.components.armRight = [{ id: trait.armRightComponent }];
-        if (trait.handLeftComponent) avatar.components.handLeft = [{ id: trait.handLeftComponent }];
-        if (trait.handRightComponent) avatar.components.handRight = [{ id: trait.handRightComponent }];
-        if (trait.footLeftComponent) avatar.components.footLeft = [{ id: trait.footLeftComponent }];
-        if (trait.footRightComponent) avatar.components.footRight = [{ id: trait.footRightComponent }];
-    }
-
-    J.setCharacterAvatarByConfig(characterId, avatar);
-}
-
+// Held items are synced via the trait itself: every client reads the trait and
+// attaches the mesh locally, so everyone sees the third-person item. The local
+// holder also gets a first-person attachment (camera-relative, only it sees that).
 function tickHeldItems() {
+    const localPlayer = J.getLocalPlayer();
     const active = new Set<J.EntityId>();
 
-    for (const [entityId, trait] of J.getAllWithTraits([HeldItemVisualTrait])) {
+    for (const [entityId, trait] of J.getAllWithTraits([HeldItemTrait])) {
         if (!trait.enabled) continue;
 
-        const itemId = trait.itemType === "glb" ? trait.glbId : trait.prop;
+        const source = trait.source;
+        const isProp = source.type === "prop";
+        const itemId = source.type === "prop" ? source.prop : source.item;
         if (!nonEmpty(itemId)) continue;
 
-        active.add(entityId);
-        const key = [
-            trait.itemType,
+        const wantFirstPerson = trait.firstPerson && entityId === localPlayer;
+        const meshKey = [
+            source.type,
             itemId,
             trait.slot,
             trait.position.join(","),
             trait.rotation.join(","),
-            trait.scale.join(","),
-            stableString(trait.holdAnimation),
+            trait.scale,
+            wantFirstPerson ? trait.fpPosition.join(",") : "no-fp",
+            trait.fpRotation.join(","),
+            trait.fpScale,
         ].join("|");
 
         const existing = attachmentCache.get(entityId);
-        if (existing?.key === key) continue;
-        if (existing) J.removeCharacterMeshAttachment(entityId, existing.handle);
+        const meshUnchanged = existing?.meshKey === meshKey;
+        const poseUnchanged = existing?.animation === trait.holdPose;
+        if (meshUnchanged && poseUnchanged) {
+            active.add(entityId);
+            continue;
+        }
 
-        const rotation = eulerDegreesToQuat(trait.rotation);
-        const slot = trait.slot as J.CharacterSlotId;
-        const handle =
-            trait.itemType === "glb"
-                ? J.addCharacterMeshAttachmentGlb(
-                      entityId,
-                      { id: itemId },
-                      slot,
-                      trait.position,
-                      rotation,
-                      trait.scale,
-                  )
-                : J.addCharacterMeshAttachmentProp(
-                      entityId,
-                      itemId,
-                      slot,
-                      trait.position,
-                      rotation,
-                      trait.scale,
-                  );
+        if (!meshUnchanged) {
+            if (existing) detachHeldItem(entityId, existing);
 
-        attachmentCache.set(entityId, {
-            key,
-            handle,
-            animation: trait.holdAnimation,
-        });
+            const slot = trait.slot as J.CharacterSlotId;
+            const rotation = eulerDegreesToQuat(trait.rotation);
+            const tpHandle = isProp
+                ? J.addCharacterMeshAttachmentProp(entityId, itemId, slot, trait.position, rotation, trait.scale)
+                : J.addCharacterMeshAttachmentGlb(entityId, { id: itemId }, slot, trait.position, rotation, trait.scale);
 
-        if (trait.holdAnimation) {
-            J.characterPlayAnimation(entityId, trait.holdAnimation, {
-                mode: "loop",
-                fadeIn: 0.1,
+            // -1 = attach failed (asset not loaded yet); don't cache, retry next tick.
+            if (tpHandle < 0) continue;
+
+            let fpHandle = -1;
+            if (wantFirstPerson) {
+                const fpRotation = eulerDegreesToQuat(trait.fpRotation);
+                fpHandle = isProp
+                    ? J.addFirstPersonMeshAttachmentProp(entityId, itemId, trait.fpPosition, fpRotation, trait.fpScale)
+                    : J.addFirstPersonMeshAttachmentGlb(entityId, { id: itemId }, trait.fpPosition, fpRotation, trait.fpScale);
+            }
+
+            attachmentCache.set(entityId, {
+                meshKey,
+                tpHandle,
+                fpHandle,
+                animation: existing?.animation ?? "",
             });
         }
+
+        // Update the hold pose only when it actually changes, so swapping items
+        // (mesh rebuild) doesn't restart the looping arm pose.
+        if (!poseUnchanged) {
+            const state = attachmentCache.get(entityId);
+            if (state) {
+                if (state.animation) J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
+                if (trait.holdPose) J.characterPlayAnimation(entityId, trait.holdPose, { mode: "loop", fadeIn: 0.1 });
+                state.animation = trait.holdPose;
+            }
+        }
+
+        active.add(entityId);
     }
 
     for (const [entityId, state] of attachmentCache) {
         if (active.has(entityId)) continue;
-
-        J.removeCharacterMeshAttachment(entityId, state.handle);
-        if (state.animation) {
-            J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
-        }
+        detachHeldItem(entityId, state);
+        if (state.animation) J.characterStopAnimation(entityId, state.animation, { fadeOut: 0.1 });
         attachmentCache.delete(entityId);
     }
+}
+
+function detachHeldItem(entityId: J.EntityId, state: AttachmentState) {
+    J.removeCharacterMeshAttachment(entityId, state.tpHandle);
+    if (state.fpHandle >= 0) J.removeFirstPersonMeshAttachment(entityId, state.fpHandle);
 }
 
 function tickBGM() {
@@ -938,14 +932,7 @@ function tickBGM() {
     }
 }
 
-function onClientSignal(
-    signal: string,
-    sourceId: J.EntityId,
-    triggeredBy: J.EntityId | undefined,
-    time: number,
-) {
-    emitBuiltInSignal(signal, { sourceId, triggeredBy, time });
-
+function onClientSignal(signal: string) {
     for (const [entityId, trait] of J.getAllWithTraits([PlayAnimationOnSignalTrait])) {
         if (!trait.enabled || trait.signal !== signal || !trait.animation) continue;
         J.characterPlayAnimation(entityId, trait.animation, {
@@ -961,12 +948,3 @@ function toAnimationMode(mode: string): J.AnimationPlaybackMode {
     return "once";
 }
 
-function cloneAvatar(config: J.CharacterAvatarConfig): J.CharacterAvatarConfig {
-    return JSON.parse(JSON.stringify(config)) as J.CharacterAvatarConfig;
-}
-
-function toAvatarAnimationId(
-    value: string | null | undefined,
-): NonNullable<J.CharacterAvatarConfig["anim"]>["idle"] {
-    return value as NonNullable<J.CharacterAvatarConfig["anim"]>["idle"];
-}

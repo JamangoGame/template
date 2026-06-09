@@ -59,7 +59,6 @@ export const SpawnTrait = J.defineTrait(
     "spawn",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        team: S.string({ label: "Team", defaultValue: "" }),
         priority: S.number({
             label: "Priority",
             defaultValue: 0,
@@ -70,9 +69,10 @@ export const SpawnTrait = J.defineTrait(
             defaultValue: [0, 2, 0],
             control: "vector",
         }),
-        faceSpawnDirection: S.boolean({
-            label: "Face spawn direction",
-            defaultValue: true,
+        rotation: S.vec3({
+            label: "Spawn rotation degrees",
+            defaultValue: [0, 0, 0],
+            control: "vector",
         }),
     }),
     {
@@ -87,7 +87,6 @@ export const CheckpointTrait = J.defineTrait(
     "checkpoint",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        team: S.string({ label: "Team", defaultValue: "" }),
         priority: S.number({
             label: "Priority",
             defaultValue: 0,
@@ -96,6 +95,11 @@ export const CheckpointTrait = J.defineTrait(
         offset: S.vec3({
             label: "Respawn offset",
             defaultValue: [0, 2, 0],
+            control: "vector",
+        }),
+        rotation: S.vec3({
+            label: "Respawn rotation degrees",
+            defaultValue: [0, 0, 0],
             control: "vector",
         }),
         sound: audioAsset("Checkpoint sound"),
@@ -173,6 +177,14 @@ export const EnableBySignalTrait = J.defineTrait(
         description: "Gates another trait or object until a signal toggles it.",
         color: "#f6c15d",
     },
+);
+
+// Synced flag driven by setEntityHidden(), applied to visibility in tickVisibility().
+export const VisibilityTrait = J.defineTrait(
+    "visibility",
+    S.object({
+        visible: S.boolean({ label: "Visible", defaultValue: true, hidden: true }),
+    }),
 );
 
 export const SignalSendOnCollisionTrait = J.defineTrait(
@@ -590,13 +602,14 @@ export const CounterHUDTrait = J.defineTrait(
         groupId: S.string({ label: "Group id", defaultValue: "default" }),
         position: S.string({
             label: "Position",
-            defaultValue: "top-right",
+            defaultValue: "left-middle",
             control: "select",
             options: [
-                { label: "Top left", value: "top-left" },
-                { label: "Top right", value: "top-right" },
-                { label: "Bottom left", value: "bottom-left" },
-                { label: "Bottom right", value: "bottom-right" },
+                { label: "Left middle", value: "left-middle" },
+                { label: "Left middle top", value: "left-middle-top" },
+                { label: "Left middle bottom", value: "left-middle-bottom" },
+                { label: "Top middle", value: "top-middle" },
+                { label: "Bottom middle", value: "bottom-middle" },
             ],
         }),
         format: S.string({
@@ -883,12 +896,15 @@ export const AvatarOverrideTrait = J.defineTrait(
         mouthId: S.string({ label: "Mouth", defaultValue: "" }),
         idleAnimation: animationAsset("Idle animation"),
         runAnimation: animationAsset("Run animation"),
+        headComponent: S.string({ label: "Head component", defaultValue: "" }),
         chestComponent: S.string({ label: "Chest component", defaultValue: "" }),
         waistComponent: S.string({ label: "Waist component", defaultValue: "" }),
         armLeftComponent: S.string({ label: "Left arm component", defaultValue: "" }),
         armRightComponent: S.string({ label: "Right arm component", defaultValue: "" }),
         handLeftComponent: S.string({ label: "Left hand component", defaultValue: "" }),
         handRightComponent: S.string({ label: "Right hand component", defaultValue: "" }),
+        legLeftComponent: S.string({ label: "Left leg component", defaultValue: "" }),
+        legRightComponent: S.string({ label: "Right leg component", defaultValue: "" }),
         footLeftComponent: S.string({ label: "Left foot component", defaultValue: "" }),
         footRightComponent: S.string({ label: "Right foot component", defaultValue: "" }),
         revertSignal: signalString("Revert signal"),
@@ -901,54 +917,116 @@ export const AvatarOverrideTrait = J.defineTrait(
     },
 );
 
-export const HeldItemVisualTrait = J.defineTrait(
-    "heldItemVisual",
+// Curated set of built-in GLB item ids (value) with readable labels.
+// Full registry is much larger; add more ids here as needed.
+const HELD_ITEM_OPTIONS = [
+    { label: "Pistol", value: "item_pistol" },
+    { label: "Revolver", value: "item_revolver" },
+    { label: "SMG", value: "item_smg" },
+    { label: "Rifle", value: "item_rifle" },
+    { label: "AK Rifle", value: "item_assaultRifleAK" },
+    { label: "Tactical Rifle", value: "item_assaultRifleTact" },
+    { label: "Pump Shotgun", value: "item_shotgunPump" },
+    { label: "Double Barrel", value: "item_shotgunDoubleB" },
+    { label: "Sniper (scope)", value: "item_sniperRifleScope" },
+    { label: "Sniper (iron)", value: "item_sniperRifleIron" },
+    { label: "Tommy Gun", value: "item_tommyGun" },
+    { label: "Hand Cannon", value: "item_handCannon" },
+    { label: "Bazooka", value: "item_bazooka" },
+    { label: "Grappling Hook", value: "item_grapplingHookGun" },
+    { label: "Alien Blaster", value: "item_alienBlaster" },
+    { label: "Sword", value: "item_sword" },
+    { label: "Axe", value: "item_axe" },
+    { label: "Battle Axe", value: "item_battleaxe" },
+    { label: "Dagger", value: "item_dagger" },
+    { label: "Mace", value: "item_mace" },
+    { label: "Spiked Mace", value: "item_spikedMace" },
+    { label: "Spear", value: "item_spear" },
+    { label: "Trident", value: "item_trident" },
+    { label: "Scythe", value: "item_scythe" },
+    { label: "Hammer", value: "item_hammer" },
+    { label: "Pickaxe", value: "item_pickaxe" },
+    { label: "Baseball Bat", value: "item_baseballBat" },
+    { label: "Bone", value: "item_bone" },
+    { label: "Bow", value: "item_bow" },
+    { label: "Staff", value: "item_staff" },
+    { label: "Wand", value: "item_wand" },
+    { label: "Lightning Bolt", value: "item_lightningBolt" },
+    { label: "Small Shield", value: "item_smallShield" },
+    { label: "Medium Shield", value: "item_medShield" },
+    { label: "Tower Shield", value: "item_towerShield" },
+    { label: "Drill", value: "item_drill" },
+    { label: "Paint Brush", value: "item_paintBrush" },
+    { label: "Bucket", value: "item_bucket" },
+    { label: "Football", value: "item_football" },
+    { label: "Flag", value: "item_flag" },
+];
+
+// Hold poses are `_over` clips: they pose the arms while locomotion keeps running.
+const HOLD_POSE_OPTIONS = [
+    { label: "None", value: "" },
+    { label: "Tool", value: "items_tools_idle_over" },
+    { label: "Melee (one-handed)", value: "items_melee_idle_over" },
+    { label: "Pistol (one-handed gun)", value: "items_oneHanded_idle_over" },
+    { label: "Rifle (two-handed gun)", value: "items_fightTwoHanded_idle_over" },
+    { label: "Shield", value: "items_shield_idle_over" },
+];
+
+const SLOT_OPTIONS = [
+    { label: "Right hand", value: "handRight" },
+    { label: "Left hand", value: "handLeft" },
+    { label: "Head", value: "head" },
+    { label: "Chest", value: "chest" },
+    { label: "Waist", value: "waist" },
+];
+
+export const HeldItemTrait = J.defineTrait(
+    "heldItem",
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
-        itemType: S.string({
-            label: "Item type",
-            defaultValue: "glb",
-            control: "select",
-            options: [
-                { label: "GLB item", value: "glb" },
-                { label: "Prop", value: "prop" },
-            ],
-        }),
-        glbId: S.string({ label: "GLB id", defaultValue: "" }),
-        prop: propAsset("Prop"),
+        // Discriminated union: the editor shows only the selected variant's
+        // field (item picker for "item", prop asset for "prop").
+        source: S.union("type", [
+            S.object({
+                type: S.literal("item", { label: "Item" }),
+                item: S.string({
+                    label: "Item",
+                    defaultValue: "item_smg",
+                    control: "select",
+                    options: HELD_ITEM_OPTIONS,
+                }),
+            }),
+            S.object({
+                type: S.literal("prop", { label: "Prop" }),
+                prop: propAsset("Prop"),
+            }),
+        ]),
         slot: S.string({
             label: "Slot",
             defaultValue: "handRight",
             control: "select",
-            options: [
-                { label: "Head", value: "head" },
-                { label: "Chest", value: "chest" },
-                { label: "Waist", value: "waist" },
-                { label: "Left hand", value: "handLeft" },
-                { label: "Right hand", value: "handRight" },
-            ],
+            options: SLOT_OPTIONS,
         }),
-        position: S.vec3({
-            label: "Position",
-            defaultValue: [0, 0, 0],
-            control: "vector",
+        holdPose: S.string({
+            label: "Hold pose",
+            defaultValue: "items_oneHanded_idle_over",
+            control: "select",
+            options: HOLD_POSE_OPTIONS,
         }),
-        rotation: S.vec3({
-            label: "Rotation degrees",
-            defaultValue: [0, 0, 0],
-            control: "vector",
-        }),
-        scale: S.vec3({
-            label: "Scale",
-            defaultValue: [1, 1, 1],
-            control: "vector",
-        }),
-        holdAnimation: animationAsset("Hold animation"),
+        firstPerson: S.boolean({ label: "Show in first person", defaultValue: true }),
+        // Third-person transform (what everyone sees).
+        position: S.vec3({ label: "Position", defaultValue: [0, 0, 0], control: "vector" }),
+        rotation: S.vec3({ label: "Rotation degrees", defaultValue: [0, 0, 0], control: "vector" }),
+        scale: S.number({ label: "Scale", defaultValue: 1.3, min: 0.01 }),
+        // First-person transform (camera-relative, only the local holder sees it).
+        fpPosition: S.vec3({ label: "FP position", defaultValue: [0.5, -0.7, -0.7], control: "vector" }),
+        fpRotation: S.vec3({ label: "FP rotation degrees", defaultValue: [0, 0, 0], control: "vector" }),
+        fpScale: S.number({ label: "FP scale", defaultValue: 1, min: 0.01 }),
     }),
     {
-        name: "Held Item Visual",
+        name: "Held Item",
         icon: "⚔️",
-        description: "Attaches GLB items or props to avatar slots using the new mesh APIs.",
+        description: "Holds a synced item/prop in a character's hand, with first- and third-person views.",
         color: "#ffb36b",
     },
 );
@@ -971,7 +1049,6 @@ export const PlayAnimationOnSignalTrait = J.defineTrait(
         }),
         speed: S.number({ label: "Speed", defaultValue: 1, min: 0 }),
         fadeIn: S.number({ label: "Fade in", defaultValue: 0.05, min: 0 }),
-        lastTriggerAt: runtimeNumber("Last trigger"),
     }),
     {
         name: "Play Animation On Signal",
@@ -986,6 +1063,7 @@ export const ProjectileSpawnerTrait = J.defineTrait(
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
         projectile: propAsset("Projectile prop", false),
+        killOnHit: S.boolean({ label: "Kill on hit", defaultValue: false }),
         direction: S.vec3({
             label: "Direction",
             defaultValue: [0, 0, 1],

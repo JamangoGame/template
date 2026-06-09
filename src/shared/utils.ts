@@ -1,36 +1,10 @@
 import * as J from "jamango";
+import { VisibilityTrait } from "../traits";
 
-export type SignalPayload = {
-    sourceId: J.EntityId;
-    triggeredBy?: J.EntityId;
-    time: number;
-};
-
-export type SignalHandler = (payload: SignalPayload) => void;
-
-const signalHandlers = new Map<string, SignalHandler[]>();
-
-export function onBuiltInSignal(signal: string, handler: SignalHandler) {
-    if (!signal) return;
-
-    const handlers = signalHandlers.get(signal);
-    if (handlers) {
-        handlers.push(handler);
-        return;
-    }
-
-    signalHandlers.set(signal, [handler]);
-}
-
-export function emitBuiltInSignal(signal: string, payload: SignalPayload) {
-    if (!signal) return;
-
-    const handlers = signalHandlers.get(signal);
-    if (!handlers) return;
-
-    for (const handler of handlers) {
-        handler(payload);
-    }
+export function setEntityHidden(entityId: J.EntityId, hidden: boolean) {
+    J.setEntityPhysicsEnabled(entityId, !hidden);
+    // this has to be done as a trait because setEntityVisible is client only.
+    J.setTrait(entityId, VisibilityTrait, { visible: !hidden });
 }
 
 export function clamp(value: number, min: number, max: number) {
@@ -105,6 +79,15 @@ export function eulerDegreesToQuat(rotation: J.Vec3): J.Quat {
     ];
 }
 
+export function quatForward(q: J.Quat): J.Vec3 {
+    const [x, y, z, w] = q;
+    return [
+        2 * (x * z + w * y),
+        2 * (y * z - w * x),
+        1 - 2 * (x * x + y * y),
+    ];
+}
+
 export function yawQuatFromDirection(direction: J.Vec3): J.Quat {
     const normalized = normalizeVec3(direction);
     const yaw = Math.atan2(normalized[0], normalized[2]);
@@ -130,10 +113,6 @@ export function formatScore(score: number, format: string) {
 
 export function nonEmpty(value: string | undefined | null): value is string {
     return typeof value === "string" && value.length > 0;
-}
-
-export function isPlayer(entityId: J.EntityId) {
-    return J.getAllPlayers().includes(entityId);
 }
 
 export function stableString(value: string | undefined) {

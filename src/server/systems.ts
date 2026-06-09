@@ -41,10 +41,11 @@ import {
 import {
     addVec3,
     distanceSquared,
-    emitBuiltInSignal,
+    eulerDegreesToQuat,
     lerpVec3,
     normalizeVec3,
     scaleVec3,
+    setEntityHidden,
     yawQuatFromDirection,
 } from "../shared/utils";
 
@@ -69,33 +70,33 @@ type ProjectileState = {
     removeAt: number;
 };
 
+type TraitData<T extends { _traitDataType: unknown }> = T["_traitDataType"];
+
 const leaderboardHandles = new Map<string, J.LeaderboardId>();
 const movingPlatforms = new Map<J.EntityId, MovingPlatformState>();
 const disappearingPlatforms = new Map<J.EntityId, DisappearingState>();
 const pendingRespawns = new Map<J.EntityId, RespawnRequest>();
 const hiddenCollectables = new Map<J.EntityId, number>();
+// Total collectable value per group, captured at game start. Used by the
+// Collectable Gate's "require all" so collected (and removed) items still count.
+const collectableGroupTotals = new Map<string, number>();
 const activeProjectiles = new Map<J.EntityId, ProjectileState>();
 const nextProjectileAt = new Map<J.EntityId, number>();
 const nextZombiePathAt = new Map<J.EntityId, number>();
 const nextLookAtAt = new Map<J.EntityId, number>();
 const deathGraceUntil = new Map<J.EntityId, number>();
 const lastZombieAttackAt = new Map<string, number>();
-const lastDeathDebugAt = new Map<string, number>();
-const DEBUG_DEATH_ON_COLLIDE = true;
+const zombieAvatarApplied = new Set<J.EntityId>();
+const avatarOverrideApplied = new Set<J.EntityId>();
 const MIN_DEATH_RESPAWN_SECONDS = 1.1;
 const DEATH_RESPAWN_GRACE_SECONDS = 0.75;
 let serverTime = 0;
 
 export function initServerSystems() {
-    debugDeath("initServerSystems called", { isHost: J.net.isHost });
     if (!J.net.isHost) return;
 
     J.onGameStart((_worldOptions) => {
         const players = J.getAllPlayers();
-        debugDeath("onGameStart", {
-            playerIds: players,
-            deathEntityIds: J.getAllWithTraits([DeathOnCollideTrait]).map(([entityId]) => entityId),
-        });
         defineConfiguredLeaderboards();
         initializeSignalGates();
         initializeMovingPlatforms(0);
@@ -107,7 +108,6 @@ export function initServerSystems() {
     });
 
     J.onPlayerJoin((playerId) => {
-        debugDeath("onPlayerJoin", { playerId });
         initializePlayer(playerId);
     });
 
@@ -126,60 +126,14 @@ export function initServerSystems() {
     J.onEntityCollisionStart(
         { source: [DeathOnCollideTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
-            debugDeathCollision("start death->player", sourceId, playerId, false);
             handleDeathCollision(sourceId, playerId, serverTime);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
-        (playerId, targetId) => {
-            debugDeathCollision("start player->death", targetId, playerId, false);
-            handleDeathCollision(targetId, playerId, serverTime);
         },
     );
 
     J.onEntityCollisionPersisted(
         { source: [DeathOnCollideTrait], target: [PlayerTrait] },
         (sourceId, playerId) => {
-            debugDeathCollision("persisted death->player", sourceId, playerId, true);
             handleDeathCollision(sourceId, playerId, serverTime);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { source: [PlayerTrait], target: [DeathOnCollideTrait] },
-        (playerId, targetId) => {
-            debugDeathCollision("persisted player->death", targetId, playerId, true);
-            handleDeathCollision(targetId, playerId, serverTime);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { source: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("start death->any", sourceId, targetId, false);
-        },
-    );
-
-    J.onEntityCollisionStart(
-        { target: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("start any->death", targetId, sourceId, false);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { source: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("persisted death->any", sourceId, targetId, true);
-        },
-    );
-
-    J.onEntityCollisionPersisted(
-        { target: [DeathOnCollideTrait] },
-        (sourceId, targetId) => {
-            debugDeathCollision("persisted any->death", targetId, sourceId, true);
         },
     );
 
@@ -312,15 +266,13 @@ export function initServerSystems() {
         tickProjectiles(time);
         tickZombiePathing(time);
         tickNPCLookAt(time);
+        tickAvatarAppearance();
     });
 }
 
 function initializePlayer(playerId: J.EntityId) {
     if (!J.getTrait(playerId, PlayerTrait)) {
         J.setTrait(playerId, PlayerTrait, { score: 0 });
-        debugDeath("PlayerTrait applied", { playerId });
-    } else {
-        debugDeath("PlayerTrait already present", { playerId });
     }
 
     if (!J.getTrait(playerId, PlayerCollectablesTrait)) {
@@ -352,7 +304,7 @@ function initializePlayer(playerId: J.EntityId) {
     applyDefaultPermissions(playerId);
 
     if (spawn) {
-        placePlayerAt(playerId, spawn.entityId, spawn.trait.offset, spawn.trait.faceSpawnDirection);
+        respawnPlayer(playerId);
     }
 }
 
@@ -380,30 +332,17 @@ function findSpawn() {
     return { entityId: first[0], trait: first[1] };
 }
 
-function placePlayerAt(
-    playerId: J.EntityId,
-    entityId: J.EntityId,
-    offset: J.Vec3,
-    faceSpawnDirection = true,
-) {
-    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
-    if (!target) return;
-
-    J.setEntityPosition(playerId, target.position);
-    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
-}
-
 function getPlacementTarget(
     entityId: J.EntityId,
     offset: J.Vec3,
-    faceSpawnDirection = true,
+    rotation: J.Vec3,
 ) {
     const position = J.getEntityPosition(entityId);
     if (!position) return undefined;
 
     return {
         position: addVec3(position, offset),
-        quaternion: faceSpawnDirection ? J.getEntityQuaternion(entityId) : undefined,
+        quaternion: eulerDegreesToQuat(rotation),
     };
 }
 
@@ -423,48 +362,27 @@ function handleCheckpoint(entityId: J.EntityId, playerId: J.EntityId, time: numb
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
+// Kills a player with the death animation + delayed respawn.  
+function killPlayer(playerId: J.EntityId, time: number, respawnDelaySeconds = 0) {
+    if (pendingRespawns.has(playerId)) return false;
+    if (J.getCharacterAlive(playerId) === false) return false;
+    if (time < (deathGraceUntil.get(playerId) ?? 0)) return false;
+
+    const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, respawnDelaySeconds);
+    pendingRespawns.set(playerId, { at: respawnAt });
+    J.setCharacterAlive(playerId, false);
+    return true;
+}
+
 function handleDeathCollision(entityId: J.EntityId, playerId: J.EntityId, time: number) {
     const trait = J.getTrait(entityId, DeathOnCollideTrait);
-    const playerTrait = J.getTrait(playerId, PlayerTrait);
-    const gateActive = isGateActive(entityId);
-    const pendingRespawn = pendingRespawns.has(playerId);
-    const alive = J.getCharacterAlive(playerId);
-    const immuneUntil = deathGraceUntil.get(playerId) ?? 0;
-    const inRespawnGrace = time < immuneUntil;
-
-    debugDeath("handleDeathCollision", {
-        deathEntityId: entityId,
-        playerId,
-        hasDeathTrait: Boolean(trait),
-        deathEnabled: trait?.enabled,
-        hasPlayerTrait: Boolean(playerTrait),
-        gateActive,
-        pendingRespawn,
-        alive,
-        inRespawnGrace,
-        immuneUntil,
-        time,
-    });
-
-    if (!trait?.enabled || !gateActive) return;
-    if (pendingRespawn) return;
-    if (alive === false) return;
-    if (inRespawnGrace) return;
-
-    const respawnAt = time + Math.max(MIN_DEATH_RESPAWN_SECONDS, trait.respawnDelaySeconds);
-    pendingRespawns.set(playerId, { at: respawnAt });
+    if (!trait?.enabled || !isGateActive(entityId)) return;
+    if (!killPlayer(playerId, time, trait.respawnDelaySeconds)) return;
 
     if (trait.sound) J.net.send(PlayLocalSoundCommand, { sound: trait.sound }, playerId);
     if (trait.resetTimer) resetTimer(playerId);
     if (trait.resetCollectables) resetCollectables(playerId);
 
-    J.setCharacterAlive(playerId, false);
-    debugDeath("respawn queued", {
-        deathEntityId: entityId,
-        playerId,
-        respawnAt,
-        alive: J.getCharacterAlive(playerId),
-    });
     emitSignal(trait.signal, entityId, playerId, time);
 }
 
@@ -485,7 +403,7 @@ function respawnPlayer(playerId: J.EntityId) {
     if (checkpointId >= 0) {
         const trait = J.getTrait(checkpointId, CheckpointTrait);
         if (trait?.enabled) {
-            respawnPlayerAt(playerId, checkpointId, trait.offset, true, "checkpoint");
+            respawnPlayerAt(playerId, checkpointId, trait.offset, trait.rotation);
             return;
         }
     }
@@ -496,65 +414,50 @@ function respawnPlayer(playerId: J.EntityId) {
             playerId,
             spawn.entityId,
             spawn.trait.offset,
-            spawn.trait.faceSpawnDirection,
-            "spawn",
+            spawn.trait.rotation,
         );
         return;
     }
 
-    respawnPlayerAtWorldSpawn(playerId, checkpointId);
+    respawnPlayerAtWorldSpawn(playerId);
 }
 
 function respawnPlayerAt(
     playerId: J.EntityId,
     entityId: J.EntityId,
     offset: J.Vec3,
-    faceSpawnDirection: boolean,
-    source: string,
+    rotation: J.Vec3,
 ) {
-    const target = getPlacementTarget(entityId, offset, faceSpawnDirection);
+    const target = getPlacementTarget(entityId, offset, rotation);
     if (!target) {
         J.setCharacterAlive(playerId, true);
-        debugDeath("respawn target missing position", { playerId, entityId, source });
         return;
     }
 
+    J.net.send(
+        RespawnPlayerCommand,
+        {
+            playerId,
+            position: target.position,
+            quaternion: target.quaternion,
+        },
+        playerId,
+    );
     J.setCharacterAlive(playerId, true);
-    J.setEntityPosition(playerId, target.position);
-    if (target.quaternion) J.setEntityQuaternion(playerId, target.quaternion);
-    J.net.sendToAll(RespawnPlayerCommand, {
-        playerId,
-        position: target.position,
-        quaternion: target.quaternion,
-    });
-
-    debugDeath("respawn applied", {
-        playerId,
-        entityId,
-        source,
-        position: target.position,
-        hasQuaternion: Boolean(target.quaternion),
-        alive: J.getCharacterAlive(playerId),
-    });
 }
 
-function respawnPlayerAtWorldSpawn(playerId: J.EntityId, checkpointId: J.EntityId) {
+function respawnPlayerAtWorldSpawn(playerId: J.EntityId) {
     const spawn = J.getWorldSpawn();
 
+    J.net.send(
+        RespawnPlayerCommand,
+        {
+            playerId,
+            position: spawn.position,
+        },
+        playerId,
+    );
     J.setCharacterAlive(playerId, true);
-    J.setEntityPosition(playerId, spawn.position);
-    J.net.sendToAll(RespawnPlayerCommand, {
-        playerId,
-        position: spawn.position,
-    });
-
-    debugDeath("respawn applied at world spawn fallback", {
-        playerId,
-        checkpointId,
-        position: spawn.position,
-        angle: spawn.angle,
-        alive: J.getCharacterAlive(playerId),
-    });
 }
 
 function handleTimerStart(entityId: J.EntityId, playerId: J.EntityId, time: number) {
@@ -645,8 +548,7 @@ function handleCollectable(entityId: J.EntityId, playerId: J.EntityId, time: num
     emitSignal(trait.signal, entityId, playerId, time);
 
     if (trait.hideOnCollect) {
-        J.setEntityVisible(entityId, false);
-        J.setEntityPhysicsEnabled(entityId, false);
+        setEntityHidden(entityId, true);
     }
 
     if (trait.removeOnCollect && trait.respawnSeconds <= 0) {
@@ -660,16 +562,19 @@ function tickCollectableRespawns(time: number) {
     for (const [entityId, respawnAt] of hiddenCollectables) {
         if (time < respawnAt) continue;
 
-        J.setEntityVisible(entityId, true);
-        J.setEntityPhysicsEnabled(entityId, true);
+        setEntityHidden(entityId, false);
         hiddenCollectables.delete(entityId);
     }
 }
 
 function initializeCollectables() {
-    for (const [entityId] of J.getAllWithTraits([CollectableTrait])) {
-        J.setEntityVisible(entityId, true);
-        J.setEntityPhysicsEnabled(entityId, true);
+    collectableGroupTotals.clear();
+    for (const [entityId, trait] of J.getAllWithTraits([CollectableTrait])) {
+        setEntityHidden(entityId, false);
+        collectableGroupTotals.set(
+            trait.groupId,
+            (collectableGroupTotals.get(trait.groupId) ?? 0) + trait.value,
+        );
     }
 }
 
@@ -694,9 +599,7 @@ function handleCollectableGate(entityId: J.EntityId, playerId: J.EntityId, time:
     if (!data || data.groupId !== trait.groupId) return;
 
     const targetScore = trait.requireAll
-        ? J.getAllWithTraits([CollectableTrait])
-              .filter(([, collectable]) => collectable.groupId === trait.groupId)
-              .reduce((sum, [, collectable]) => sum + collectable.value, 0)
+        ? collectableGroupTotals.get(trait.groupId) ?? 0
         : trait.minimumScore;
 
     if (data.score < targetScore) return;
@@ -800,6 +703,7 @@ function initializeSignalGates() {
             ...trait,
             active: trait.startsEnabled,
         });
+        setEntityHidden(entityId, !trait.startsEnabled);
     }
 }
 
@@ -827,8 +731,7 @@ function emitSignal(
                   : !gate.active;
 
         J.setTrait(entityId, EnableBySignalTrait, { ...gate, active });
-        J.setEntityVisible(entityId, active);
-        J.setEntityPhysicsEnabled(entityId, active);
+        setEntityHidden(entityId, !active);
     }
 
     for (const [entityId, trait] of J.getAllWithTraits([ChainTrait])) {
@@ -837,7 +740,6 @@ function emitSignal(
         }
     }
 
-    emitBuiltInSignal(signal, { sourceId, triggeredBy, time });
     J.net.sendToAll(BuiltInSignalCommand, { signal, sourceId, triggeredBy, time });
 }
 
@@ -938,8 +840,7 @@ function tickDisappearingPlatforms(time: number) {
         }
 
         if (state.mode === "armed" && time >= state.at) {
-            J.setEntityVisible(entityId, false);
-            J.setEntityPhysicsEnabled(entityId, false);
+            setEntityHidden(entityId, true);
             if (trait.sound) {
                 J.net.sendToAll(PlaySpatialSoundCommand, {
                     sound: trait.sound,
@@ -956,10 +857,9 @@ function tickDisappearingPlatforms(time: number) {
         }
 
         if (state.mode === "hidden" && time >= state.at) {
-            J.setEntityPosition(entityId, state.position);
+            J.setEntityPosition(entityId, state.position, false);
             J.setEntityQuaternion(entityId, state.quaternion);
-            J.setEntityVisible(entityId, true);
-            J.setEntityPhysicsEnabled(entityId, true);
+            setEntityHidden(entityId, false);
             disappearingPlatforms.delete(entityId);
         }
     }
@@ -981,7 +881,7 @@ function tickProjectileSpawners(time: number) {
 
         const direction = normalizeVec3(trait.direction);
         const projectile = J.spawnProp(trait.projectile);
-        J.setEntityPosition(projectile, addVec3(position, scaleVec3(direction, 1.2)));
+        J.setEntityPosition(projectile, addVec3(position, scaleVec3(direction, 1.2)), false);
         J.setEntityQuaternion(projectile, yawQuatFromDirection(direction));
         J.setEntityScale(projectile, trait.scale);
         J.updatePropPhysicsProperties(projectile, {
@@ -990,6 +890,18 @@ function tickProjectileSpawners(time: number) {
         });
         J.setEntityVelocity(projectile, scaleVec3(direction, trait.speed));
         activeProjectiles.set(projectile, { removeAt: time + trait.lifetimeSeconds });
+
+        // Reuse the Death On Collide flow: tag the projectile so the existing
+        // DeathOnCollideTrait collision handlers kill players it touches.
+        if (trait.killOnHit) {
+            J.setTrait(projectile, DeathOnCollideTrait, {
+                enabled: true,
+                respawnDelaySeconds: 0,
+                resetTimer: false,
+                resetCollectables: false,
+                signal: "",
+            });
+        }
 
         if (trait.sound) {
             J.net.sendToAll(PlaySpatialSoundCommand, {
@@ -1065,7 +977,7 @@ function handleZombieTouch(entityId: J.EntityId, playerId: J.EntityId, time: num
     if (time - lastAttack < trait.damageCooldownSeconds) return;
 
     lastZombieAttackAt.set(key, time);
-    pendingRespawns.set(playerId, { at: time });
+    killPlayer(playerId, time);
 }
 
 function tickNPCLookAt(time: number) {
@@ -1101,6 +1013,30 @@ function tickNPCLookAt(time: number) {
     }
 }
 
+function tickAvatarAppearance() {
+    for (const [entityId, trait] of J.getAllWithTraits([ZombieTrait])) {
+        if (!trait.enabled || !trait.applyZombieAppearance) continue;
+        if (zombieAvatarApplied.has(entityId)) continue;
+
+        const current = J.getCharacterAvatar(entityId);
+        if (!current) continue;
+
+        J.setCharacterAvatarByConfig(entityId, buildZombieAvatar(current, trait));
+        zombieAvatarApplied.add(entityId);
+    }
+
+    for (const [entityId, trait] of J.getAllWithTraits([AvatarOverrideTrait])) {
+        if (!trait.enabled || trait.applyTo !== "self") continue;
+        if (avatarOverrideApplied.has(entityId)) continue;
+
+        const current = J.getCharacterAvatar(entityId);
+        if (!current) continue;
+
+        J.setCharacterAvatarByConfig(entityId, buildOverrideAvatar(current, trait));
+        avatarOverrideApplied.add(entityId);
+    }
+}
+
 function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityId) {
     const trait = J.getTrait(sourceId, AvatarOverrideTrait);
     if (!trait?.enabled || trait.applyTo !== "collidingPlayer") return;
@@ -1108,7 +1044,14 @@ function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityI
     const current = J.getCharacterAvatar(playerId);
     if (!current) return;
 
-    const avatar = JSON.parse(JSON.stringify(current)) as J.CharacterAvatarConfig;
+    J.setCharacterAvatarByConfig(playerId, buildOverrideAvatar(current, trait));
+}
+
+function buildOverrideAvatar(
+    base: J.CharacterAvatarConfig,
+    trait: TraitData<typeof AvatarOverrideTrait>,
+): J.CharacterAvatarConfig {
+    const avatar = cloneAvatar(base);
     if (trait.skinColorPrimary) avatar.skinColorPrimary = trait.skinColorPrimary;
     if (trait.skinColorSecondary) avatar.skinColorSecondary = trait.skinColorSecondary;
     if (avatar.face && trait.mouthId) avatar.face.mouthId = trait.mouthId;
@@ -1119,7 +1062,62 @@ function handleAvatarOverrideCollision(sourceId: J.EntityId, playerId: J.EntityI
         avatar.anim.run = toAvatarAnimationId(trait.runAnimation);
     }
 
-    J.setCharacterAvatarByConfig(playerId, avatar);
+    if (avatar.components) {
+        if (trait.headComponent) avatar.components.head = [{ id: trait.headComponent }];
+        if (trait.chestComponent) avatar.components.chest = [{ id: trait.chestComponent }];
+        if (trait.waistComponent) avatar.components.waist = [{ id: trait.waistComponent }];
+        if (trait.armLeftComponent) avatar.components.armLeft = [{ id: trait.armLeftComponent }];
+        if (trait.armRightComponent) avatar.components.armRight = [{ id: trait.armRightComponent }];
+        if (trait.handLeftComponent) avatar.components.handLeft = [{ id: trait.handLeftComponent }];
+        if (trait.handRightComponent) avatar.components.handRight = [{ id: trait.handRightComponent }];
+        if (trait.legLeftComponent) avatar.components.legLeft = [{ id: trait.legLeftComponent }];
+        if (trait.legRightComponent) avatar.components.legRight = [{ id: trait.legRightComponent }];
+        if (trait.footLeftComponent) avatar.components.footLeft = [{ id: trait.footLeftComponent }];
+        if (trait.footRightComponent) avatar.components.footRight = [{ id: trait.footRightComponent }];
+    }
+
+    return avatar;
+}
+
+function buildZombieAvatar(
+    base: J.CharacterAvatarConfig,
+    trait: TraitData<typeof ZombieTrait>,
+): J.CharacterAvatarConfig {
+    const avatar = cloneAvatar(base);
+    avatar.skinColorPrimary = trait.skinColorPrimary;
+    avatar.skinColorSecondary = trait.skinColorSecondary;
+
+    if (avatar.face) avatar.face.mouthId = trait.mouthId;
+
+    if (avatar.anim) {
+        avatar.anim.idle = toAvatarAnimationId(
+            trait.idleAnimation ||
+                J.assets.animations.locomotion_zombie_idle?.id ||
+                avatar.anim.idle,
+        );
+        avatar.anim.run = toAvatarAnimationId(
+            trait.runAnimation ||
+                J.assets.animations.locomotion_zombie_run?.id ||
+                avatar.anim.run,
+        );
+    }
+
+    if (avatar.components) {
+        avatar.components.chest = [{ id: "basicZombie_chest_basicZombie" }];
+        avatar.components.waist = [{ id: "basicZombie_waist_basicZombie" }];
+        avatar.components.armLeft = [{ id: "basicZombie_armLeft_basicZombie" }];
+        avatar.components.armRight = [{ id: "basicZombie_armRight_basicZombie" }];
+        avatar.components.handLeft = [{ id: "basicZombie_handLeft_basicZombie" }];
+        avatar.components.handRight = [{ id: "basicZombie_handRight_basicZombie" }];
+        avatar.components.footLeft = [{ id: "basicZombie_footLeft_basicZombie" }];
+        avatar.components.footRight = [{ id: "basicZombie_footRight_basicZombie" }];
+    }
+
+    return avatar;
+}
+
+function cloneAvatar(config: J.CharacterAvatarConfig): J.CharacterAvatarConfig {
+    return JSON.parse(JSON.stringify(config)) as J.CharacterAvatarConfig;
 }
 
 function handleNotificationCollision(sourceId: J.EntityId, playerId: J.EntityId) {
@@ -1150,51 +1148,6 @@ function handleNotificationInteract(entityId: J.EntityId, playerId: J.EntityId) 
         },
         playerId,
     );
-}
-
-function debugDeathCollision(
-    label: string,
-    deathEntityId: J.EntityId,
-    otherEntityId: J.EntityId,
-    throttle: boolean,
-) {
-    const payload = {
-        deathEntityId,
-        otherEntityId,
-        otherHasPlayerTrait: Boolean(J.getTrait(otherEntityId, PlayerTrait)),
-        deathTrait: J.getTrait(deathEntityId, DeathOnCollideTrait),
-        time: serverTime,
-    };
-
-    if (throttle) {
-        debugDeathThrottled(`${label}:${deathEntityId}:${otherEntityId}`, label, payload, 1);
-        return;
-    }
-
-    debugDeath(label, payload);
-}
-
-function debugDeathThrottled(
-    key: string,
-    label: string,
-    payload: Record<string, unknown>,
-    intervalSeconds: number,
-) {
-    const lastAt = lastDeathDebugAt.get(key) ?? -Infinity;
-    if (serverTime - lastAt < intervalSeconds) return;
-
-    lastDeathDebugAt.set(key, serverTime);
-    debugDeath(label, payload);
-}
-
-function debugDeath(label: string, payload?: Record<string, unknown>) {
-    if (!DEBUG_DEATH_ON_COLLIDE) return;
-
-    if (payload) {
-        console.log(`[template death debug] ${label}`, payload);
-    } else {
-        console.log(`[template death debug] ${label}`);
-    }
 }
 
 function handleDialogueInteract(entityId: J.EntityId, playerId: J.EntityId) {

@@ -130,14 +130,16 @@ export function hideWorldInteractPrompt() {
 
 export function positionClass(position: string) {
     switch (position) {
-        case "top-left":
-            return "jt-pos-top-left";
-        case "bottom-left":
-            return "jt-pos-bottom-left";
-        case "bottom-right":
-            return "jt-pos-bottom-right";
+        case "left-middle-top":
+            return "jt-pos-left-middle-top";
+        case "left-middle-bottom":
+            return "jt-pos-left-middle-bottom";
+        case "top-middle":
+            return "jt-pos-top-middle";
+        case "bottom-middle":
+            return "jt-pos-bottom-middle";
         default:
-            return "jt-pos-top-right";
+            return "jt-pos-left-middle";
     }
 }
 
@@ -162,13 +164,12 @@ function injectStyles() {
     border-radius: 8px;
     background: rgba(14, 18, 26, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(8px);
 }
-.jt-pos-top-left { top: 18px; left: 18px; }
-.jt-pos-top-right { top: 18px; right: 18px; }
-.jt-pos-bottom-left { bottom: 18px; left: 18px; }
-.jt-pos-bottom-right { bottom: 18px; right: 18px; }
+.jt-pos-left-middle { top: 40%; left: 18px; transform: translateY(-50%); }
+.jt-pos-left-middle-top { top: 20%; left: 18px; transform: translateY(-50%); }
+.jt-pos-left-middle-bottom { top: 60%; left: 18px; transform: translateY(-50%); }
+.jt-pos-top-middle { top: 18px; left: 50%; transform: translateX(-50%); }
+.jt-pos-bottom-middle { bottom: 18px; left: 50%; transform: translateX(-50%); }
 .jt-label {
     color: rgba(255, 255, 255, 0.72);
     font-size: 12px;
@@ -185,36 +186,104 @@ function injectStyles() {
     left: 50%;
     transform: translateX(-50%);
     text-align: center;
+    z-index: 100;
 }
 .jt-toast {
     position: fixed;
-    top: 76px;
+    top: 112px;
     left: 50%;
     transform: translateX(-50%);
-    max-width: min(560px, calc(100vw - 32px));
+    max-width: min(720px, calc(100vw - 24px));
     padding: 12px 16px;
-    border-radius: 8px;
-    background: rgba(18, 24, 34, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    font-size: 16px;
-    line-height: 22px;
+    font-size: clamp(20px, 5vw, 34px);
+    line-height: 1.2;
     text-align: center;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.25);
+    font-weight: 800;
+}
+.jt-leaderboard {
+    min-width: 0;
+    width: min(220px, calc(50vw - 24px));
+    padding: 8px 10px;
+    background: rgba(14, 18, 26, 0.5);
 }
 .jt-leaderboard-title {
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 800;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
 }
 .jt-leaderboard-row {
     display: grid;
-    grid-template-columns: 22px minmax(72px, 1fr) auto;
-    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: 6px;
     align-items: center;
-    min-height: 22px;
-    font-size: 13px;
-    line-height: 18px;
+    min-height: 19px;
+    font-size: 12px;
+    line-height: 16px;
+}
+.jt-lb-place { color: rgba(255, 255, 255, 0.55); }
+.jt-lb-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.jt-lb-score {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+@media (max-width: 640px) {
+    .jt-leaderboard {
+        width: min(150px, calc(50vw - 16px));
+        padding: 6px 8px;
+    }
+    .jt-leaderboard-title {
+        font-size: 10px;
+        line-height: 14px;
+        margin-bottom: 4px;
+    }
+    .jt-leaderboard-row {
+        grid-template-columns: 14px minmax(0, 1fr) auto;
+        gap: 4px;
+        min-height: 15px;
+        font-size: 10px;
+        line-height: 14px;
+    }
+}
+.jt-counter {
+    min-width: 0;
+    width: min(220px, calc(50vw - 24px));
+    padding: 8px 10px;
+    background: rgba(14, 18, 26, 0.5);
+}
+.jt-counter .jt-label {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 5px;
+}
+.jt-counter .jt-value {
+    margin-top: 0;
+    font-size: 22px;
+    line-height: 26px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+    .jt-counter {
+        width: min(150px, calc(50vw - 16px));
+        padding: 6px 8px;
+    }
+    .jt-counter .jt-label {
+        font-size: 10px;
+        line-height: 14px;
+        margin-bottom: 4px;
+    }
+    .jt-counter .jt-value {
+        font-size: 18px;
+        line-height: 22px;
+    }
 }
 .jt-dialogue-backdrop {
     position: fixed;
@@ -223,15 +292,15 @@ function injectStyles() {
     align-items: flex-end;
     justify-content: center;
     padding: 24px;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.32));
 }
 .jt-dialogue-panel {
-    width: min(720px, calc(100vw - 32px));
-    padding: 18px 20px;
+    width: min(420px, calc(100vw - 32px));
+    padding: 14px 16px;
     border-radius: 8px;
-    background: rgba(14, 18, 26, 0.9);
+    background: rgba(14, 18, 26, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.32);
+    pointer-events: auto;
+    cursor: pointer;
 }
 .jt-dialogue-title {
     font-size: 15px;
@@ -277,16 +346,6 @@ function injectStyles() {
     text-align: center;
     line-height: 1.05;
     letter-spacing: 0;
-    text-shadow:
-        2px 0 0 #000,
-        -2px 0 0 #000,
-        0 2px 0 #000,
-        0 -2px 0 #000,
-        1px 1px 0 #000,
-        -1px 1px 0 #000,
-        1px -1px 0 #000,
-        -1px -1px 0 #000,
-        0 6px 18px rgba(0, 0, 0, 0.5);
     -webkit-text-stroke: 1.5px #000;
     pointer-events: none;
     z-index: 60;
@@ -316,7 +375,6 @@ function injectStyles() {
     border-radius: 6px;
     border: 2px solid #888;
     background: linear-gradient(180deg, #f4f4f4 0%, #d4d4d4 100%);
-    box-shadow: 0 3px 0 #555, 0 4px 8px rgba(0, 0, 0, 0.4);
     color: #20242b;
     font-size: 22px;
     font-weight: 900;
