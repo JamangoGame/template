@@ -1063,6 +1063,7 @@ export const ProjectileSpawnerTrait = J.defineTrait(
     S.object({
         enabled: S.boolean({ label: "Enabled", defaultValue: true }),
         projectile: propAsset("Projectile prop", false),
+        killOnHit: S.boolean({ label: "Kill on hit", defaultValue: false }),
         direction: S.vec3({
             label: "Direction",
             defaultValue: [0, 0, 1],

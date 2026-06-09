@@ -891,6 +891,18 @@ function tickProjectileSpawners(time: number) {
         J.setEntityVelocity(projectile, scaleVec3(direction, trait.speed));
         activeProjectiles.set(projectile, { removeAt: time + trait.lifetimeSeconds });
 
+        // Reuse the Death On Collide flow: tag the projectile so the existing
+        // DeathOnCollideTrait collision handlers kill players it touches.
+        if (trait.killOnHit) {
+            J.setTrait(projectile, DeathOnCollideTrait, {
+                enabled: true,
+                respawnDelaySeconds: 0,
+                resetTimer: false,
+                resetCollectables: false,
+                signal: "",
+            });
+        }
+
         if (trait.sound) {
             J.net.sendToAll(PlaySpatialSoundCommand, {
                 sound: trait.sound,
