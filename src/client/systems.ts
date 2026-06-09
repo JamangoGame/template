@@ -34,7 +34,6 @@ import {
     eulerDegreesToQuat,
     formatScore,
     nonEmpty,
-    emitBuiltInSignal,
     quatForward,
     secondsToClock,
     yawQuatFromDirection,
@@ -181,7 +180,7 @@ export function initClientSystems() {
     });
 
     J.net.listen(BuiltInSignalCommand, (data) => {
-        onClientSignal(data.signal, data.sourceId, data.triggeredBy, data.time);
+        onClientSignal(data.signal);
     });
 
     J.net.listen(OpenDialogueCommand, (data) => {
@@ -933,14 +932,7 @@ function tickBGM() {
     }
 }
 
-function onClientSignal(
-    signal: string,
-    sourceId: J.EntityId,
-    triggeredBy: J.EntityId | undefined,
-    time: number,
-) {
-    emitBuiltInSignal(signal, { sourceId, triggeredBy, time });
-
+function onClientSignal(signal: string) {
     for (const [entityId, trait] of J.getAllWithTraits([PlayAnimationOnSignalTrait])) {
         if (!trait.enabled || trait.signal !== signal || !trait.animation) continue;
         J.characterPlayAnimation(entityId, trait.animation, {

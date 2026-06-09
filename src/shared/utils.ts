@@ -7,39 +7,6 @@ export function setEntityHidden(entityId: J.EntityId, hidden: boolean) {
     J.setTrait(entityId, VisibilityTrait, { visible: !hidden });
 }
 
-export type SignalPayload = {
-    sourceId: J.EntityId;
-    triggeredBy?: J.EntityId;
-    time: number;
-};
-
-export type SignalHandler = (payload: SignalPayload) => void;
-
-const signalHandlers = new Map<string, SignalHandler[]>();
-
-export function onBuiltInSignal(signal: string, handler: SignalHandler) {
-    if (!signal) return;
-
-    const handlers = signalHandlers.get(signal);
-    if (handlers) {
-        handlers.push(handler);
-        return;
-    }
-
-    signalHandlers.set(signal, [handler]);
-}
-
-export function emitBuiltInSignal(signal: string, payload: SignalPayload) {
-    if (!signal) return;
-
-    const handlers = signalHandlers.get(signal);
-    if (!handlers) return;
-
-    for (const handler of handlers) {
-        handler(payload);
-    }
-}
-
 export function clamp(value: number, min: number, max: number) {
     return Math.min(max, Math.max(min, value));
 }

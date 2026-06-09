@@ -41,7 +41,6 @@ import {
 import {
     addVec3,
     distanceSquared,
-    emitBuiltInSignal,
     eulerDegreesToQuat,
     lerpVec3,
     normalizeVec3,
@@ -741,7 +740,6 @@ function emitSignal(
         }
     }
 
-    emitBuiltInSignal(signal, { sourceId, triggeredBy, time });
     J.net.sendToAll(BuiltInSignalCommand, { signal, sourceId, triggeredBy, time });
 }
 
