@@ -31,8 +31,8 @@ Names are the editor labels; `id` is the string passed to `J.defineTrait`.
 * **Projectile Spawner** (`projectileSpawner`): Fires a prop projectile on a cadence. Optional kill on hit.
 
 ### Signals and logic
-* **Enable By Signal** (`enableBySignal`): Gates and hides an entity until a signal toggles, enables, or disables it.
-* **Send Signal On Collision** (`signalSendOnCollision`): Emits a signal on collision start or end.
+* **Enable By Signal** (`enableBySignal`): Gates and hides an entity until a signal toggles, enables, disables, or holds it active while a pad is occupied.
+* **Send Signal On Collision** (`signalSendOnCollision`): Emits a signal on collision start, end, or while colliding (a pressure pad).
 * **Chain** (`chain`): A trigger (game start, interact, collision, signal) runs an action (emit signal, remove self).
 * **Play Animation On Signal** (`playAnimationOnSignal`): Plays a character animation when a signal fires.
 
@@ -75,6 +75,17 @@ Default time leaderboard id: `template_best_times_v1` (lowest wins).
 ### Runtime traits
 Managed by the systems, no editor UI: `playerCheckpoint`, `playerTimer`, `playerCollectables`,
 `visibility`, `playerVehicleMount`.
+
+## Examples
+
+### Pressure pad
+
+Enable something while a player stands on a pad and disable it when they leave, using two traits:
+
+1. On the pad prop, **Send Signal On Collision**: `Send on` = While colliding, `Signal` = `pad1`, `Collides with` = Player.
+2. On the object to gate, **Enable By Signal**: `Signal` = `pad1`, `Mode` = Hold while colliding, `Starts enabled` = off.
+
+The pad emits while it is occupied and the gate mirrors that, so the object is shown with physics on only while someone is on the pad. It stays on while any player is on the same pad and releases when the last one leaves. Use Hold while colliding rather than Toggle, so the gate always matches occupancy instead of flipping out of phase.
 
 ## Reference
 
