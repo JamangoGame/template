@@ -1087,6 +1087,10 @@ export const ProjectileSpawnerTrait = J.defineTrait(
             min: 0,
         }),
         sound: audioAsset("Fire sound"),
+        // Traits added here are applied to every spawned projectile, so a
+        // projectile can bob, spin, kill on touch, emit signals, and so on
+        // through the existing trait systems.
+        projectileTraits: S.traits({ label: "Projectile traits" }),
     }),
     {
         name: "Projectile Spawner",

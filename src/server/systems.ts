@@ -865,6 +865,26 @@ function tickDisappearingPlatforms(time: number) {
     }
 }
 
+// Applies the spawner's "Projectile traits" collection (a map of trait id to
+// trait data from the editor picker) onto a freshly spawned projectile, so the
+// existing client and server trait systems drive its behaviour.
+function applyProjectileTraits(
+    entityId: J.EntityId,
+    collection: Record<string, unknown> | undefined,
+) {
+    if (!collection) return;
+
+    const setAnyTrait = J.setTrait as (
+        target: J.EntityId,
+        traitId: string,
+        value: unknown,
+    ) => void;
+
+    for (const [traitId, value] of Object.entries(collection)) {
+        if (value && typeof value === "object") setAnyTrait(entityId, traitId, value);
+    }
+}
+
 function tickProjectileSpawners(time: number) {
     for (const [entityId, trait] of J.getAllWithTraits([ProjectileSpawnerTrait])) {
         if (!trait.enabled || !isGateActive(entityId) || !trait.projectile) continue;
@@ -902,6 +922,8 @@ function tickProjectileSpawners(time: number) {
                 signal: "",
             });
         }
+
+        applyProjectileTraits(projectile, trait.projectileTraits);
 
         if (trait.sound) {
             J.net.sendToAll(PlaySpatialSoundCommand, {
