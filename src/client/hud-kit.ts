@@ -130,14 +130,16 @@ export function hideWorldInteractPrompt() {
 
 export function positionClass(position: string) {
     switch (position) {
-        case "top-left":
-            return "jt-pos-top-left";
-        case "bottom-left":
-            return "jt-pos-bottom-left";
-        case "bottom-right":
-            return "jt-pos-bottom-right";
+        case "left-middle-top":
+            return "jt-pos-left-middle-top";
+        case "left-middle-bottom":
+            return "jt-pos-left-middle-bottom";
+        case "top-middle":
+            return "jt-pos-top-middle";
+        case "bottom-middle":
+            return "jt-pos-bottom-middle";
         default:
-            return "jt-pos-top-right";
+            return "jt-pos-left-middle";
     }
 }
 
@@ -163,11 +165,11 @@ function injectStyles() {
     background: rgba(14, 18, 26, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.18);
 }
-.jt-pos-top-left { top: 18px; left: 18px; }
-.jt-pos-top-right { top: 18px; right: 18px; }
-.jt-pos-bottom-left { bottom: 18px; left: 18px; }
-.jt-pos-bottom-right { bottom: 18px; right: 18px; }
 .jt-pos-left-middle { top: 40%; left: 18px; transform: translateY(-50%); }
+.jt-pos-left-middle-top { top: 20%; left: 18px; transform: translateY(-50%); }
+.jt-pos-left-middle-bottom { top: 60%; left: 18px; transform: translateY(-50%); }
+.jt-pos-top-middle { top: 18px; left: 50%; transform: translateX(-50%); }
+.jt-pos-bottom-middle { bottom: 18px; left: 50%; transform: translateX(-50%); }
 .jt-label {
     color: rgba(255, 255, 255, 0.72);
     font-size: 12px;

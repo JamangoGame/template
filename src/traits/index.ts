@@ -602,13 +602,14 @@ export const CounterHUDTrait = J.defineTrait(
         groupId: S.string({ label: "Group id", defaultValue: "default" }),
         position: S.string({
             label: "Position",
-            defaultValue: "top-right",
+            defaultValue: "left-middle",
             control: "select",
             options: [
-                { label: "Top left", value: "top-left" },
-                { label: "Top right", value: "top-right" },
-                { label: "Bottom left", value: "bottom-left" },
-                { label: "Bottom right", value: "bottom-right" },
+                { label: "Left middle", value: "left-middle" },
+                { label: "Left middle top", value: "left-middle-top" },
+                { label: "Left middle bottom", value: "left-middle-bottom" },
+                { label: "Top middle", value: "top-middle" },
+                { label: "Bottom middle", value: "bottom-middle" },
             ],
         }),
         format: S.string({
