@@ -78,6 +78,9 @@ const movingPlatforms = new Map<J.EntityId, MovingPlatformState>();
 const disappearingPlatforms = new Map<J.EntityId, DisappearingState>();
 const pendingRespawns = new Map<J.EntityId, RespawnRequest>();
 const hiddenCollectables = new Map<J.EntityId, number>();
+// Total collectable value per group, captured at game start. Used by the
+// Collectable Gate's "require all" so collected (and removed) items still count.
+const collectableGroupTotals = new Map<string, number>();
 const activeProjectiles = new Map<J.EntityId, ProjectileState>();
 const nextProjectileAt = new Map<J.EntityId, number>();
 const nextZombiePathAt = new Map<J.EntityId, number>();
@@ -566,8 +569,13 @@ function tickCollectableRespawns(time: number) {
 }
 
 function initializeCollectables() {
-    for (const [entityId] of J.getAllWithTraits([CollectableTrait])) {
+    collectableGroupTotals.clear();
+    for (const [entityId, trait] of J.getAllWithTraits([CollectableTrait])) {
         setEntityHidden(entityId, false);
+        collectableGroupTotals.set(
+            trait.groupId,
+            (collectableGroupTotals.get(trait.groupId) ?? 0) + trait.value,
+        );
     }
 }
 
@@ -592,9 +600,7 @@ function handleCollectableGate(entityId: J.EntityId, playerId: J.EntityId, time:
     if (!data || data.groupId !== trait.groupId) return;
 
     const targetScore = trait.requireAll
-        ? J.getAllWithTraits([CollectableTrait])
-              .filter(([, collectable]) => collectable.groupId === trait.groupId)
-              .reduce((sum, [, collectable]) => sum + collectable.value, 0)
+        ? collectableGroupTotals.get(trait.groupId) ?? 0
         : trait.minimumScore;
 
     if (data.score < targetScore) return;
