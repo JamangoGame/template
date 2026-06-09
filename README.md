@@ -85,7 +85,7 @@ Enable something while a player stands on a pad and disable it when they leave, 
 1. On the pad prop, **Send Signal On Collision**: `Send on` = While colliding, `Signal` = `pad1`, `Collides with` = Player.
 2. On the object to gate, **Enable By Signal**: `Signal` = `pad1`, `Mode` = Hold while colliding, `Starts enabled` = off.
 
-The pad emits while it is occupied and the gate mirrors that, so the object is shown with physics on only while someone is on the pad. It stays on while any player is on the same pad and releases when the last one leaves. Use Hold while colliding rather than Toggle, so the gate always matches occupancy instead of flipping out of phase.
+The pad emits while it is occupied and the gate mirrors that, so the object is shown with physics on only while someone is on the pad. It stays on while any player is on the same pad and releases when the last one leaves.
 
 ## Reference
 
