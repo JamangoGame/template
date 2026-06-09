@@ -1,4 +1,4 @@
-# Jamango Template
+# Jamango Built-In Template Traits
 
 Source for a Jamango world: gameplay traits and the systems that implement them. Import the API with
 `import * as J from "jamango"`. See `CLAUDE.md` and `node_modules/jamango/README.md` for rules and
