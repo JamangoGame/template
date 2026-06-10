@@ -15,16 +15,18 @@ This uses Local Sync, the same folder-sync workflow most active creators already
 
 ![Importing the template into a world via Local Sync](.github/templateimport.gif)
 
-1. **Clone this repo** to a folder on your machine:
-   ```
-   git clone https://github.com/JamangoGame/template.git
-   ```
+1. **Get this repo onto your machine** — either way works:
+   * **Download it (no git needed):** click the green **Code** button at the top of this page, choose **Download ZIP** ([direct link](https://github.com/JamangoGame/template/archive/refs/heads/main.zip)), then unzip it somewhere easy to find, like your Desktop or Documents folder.
+   * **Clone it with git** (if you have git installed and want easy updates later):
+     ```
+     git clone https://github.com/JamangoGame/template.git
+     ```
 2. On jamango.io, open the world you want to add the traits to (a new, empty world is fine).
 3. Press **`J`** to open the in-game script editor.
 4. Click **Connect folder**.
-5. For the initial sync direction, choose **Folder → Browser**. This pushes the template's traits *up* into your world. Then select the folder you cloned in step 1.
+5. For the initial sync direction, choose **Folder → Browser**. This pushes the template's traits *up* into your world. Then select the folder you downloaded or cloned in step 1 (if you downloaded the ZIP, pick the unzipped folder).
 
-   > ⚠️ Direction matters. **Folder → Browser** makes your local folder the source of truth and imports its traits into the world. Choosing **Browser → Folder** instead would treat the world as the source of truth and could overwrite your cloned files — only use that direction when syncing *into* a fresh, empty folder.
+   > ⚠️ Direction matters. **Folder → Browser** makes your local folder the source of truth and imports its traits into the world. Choosing **Browser → Folder** instead would treat the world as the source of truth and could overwrite your local files — only use that direction when syncing *into* a fresh, empty folder.
 6. The traits load into your world, and the sync is established. Any local changes — whether you edit files yourself or have Claude Code or another tool edit them — now update your game on Jamango automatically.
 
 ## Project structure
